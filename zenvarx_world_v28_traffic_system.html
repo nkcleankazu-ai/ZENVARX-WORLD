@@ -1,0 +1,377 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V28 — Traffic System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#fff;font-family:Arial,"Noto Sans JP",sans-serif}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.panel{background:#101b2add;border:1px solid #62758a;border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.7}
+#controls{position:fixed;bottom:14px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+.group{display:flex;gap:7px;flex-wrap:wrap;max-width:70%;pointer-events:auto}
+button{background:#20364d;color:white;border:1px solid #8ca4ba;border-radius:10px;padding:11px 13px;font-size:13px;font-weight:bold;touch-action:manipulation}
+button:active{background:#b58b45}
+#message{position:fixed;top:85px;left:50%;transform:translateX(-50%);background:#17283ddd;padding:9px 16px;border-radius:9px;font-size:13px;display:none;white-space:nowrap}
+#garage{position:fixed;inset:12% 8%;background:#101b2af2;border:1px solid #8ca4ba;border-radius:14px;padding:18px;display:none;overflow:auto}
+#garage h2{margin-top:0}
+#garage button{margin:4px}
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<div id="hud">
+ <div class="panel">
+  <b>ZENVARX WORLD V28</b><br>
+  <span id="mode">徒歩</span>　<span id="vehicleName">車両なし</span><br>
+  所持金：<span id="coins">1000</span> G
+ </div>
+ <div class="panel">
+  所有車両：<span id="vehicleCount">0</span><br>
+  交通量：<span id="trafficCount">0</span><br>
+  土地：<span id="landCount">0</span>
+ </div>
+</div>
+<div id="message"></div>
+<div id="controls">
+ <div class="group">
+  <button id="left">◀</button>
+  <button id="forward">▲</button>
+  <button id="back">▼</button>
+  <button id="right">▶</button>
+ </div>
+ <div class="group">
+  <button id="action">乗る</button>
+  <button id="garageBtn">ガレージ</button>
+ </div>
+</div>
+<div id="garage">
+ <h2>車両ガレージ</h2>
+ <div>所持金：<span id="garageCoins">1000</span> G</div>
+ <div id="vehicleList"></div>
+ <hr>
+ <button id="closeGarage">閉じる</button>
+</div>
+<script>
+(()=>{
+"use strict";
+const canvas=document.getElementById("world");
+const ctx=canvas.getContext("2d");
+const W=()=>canvas.width;
+const H=()=>canvas.height;
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+addEventListener("resize",resize);resize();
+
+const KEY="zenvarx-continent-v2";
+const defaults={
+ player:{x:0,y:0,angle:0},
+ coins:1000,
+ land:[],
+ buildings:[],
+ vehicles:[],
+ activeVehicle:null,
+ driving:false,
+ roads:[],
+ trafficEnabled:true
+};
+let data;
+try{data={...defaults,...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch(e){data={...defaults}}
+data.player={...defaults.player,...(data.player||{})};
+data.land=Array.isArray(data.land)?data.land:[];
+data.buildings=Array.isArray(data.buildings)?data.buildings:[];
+data.vehicles=Array.isArray(data.vehicles)?data.vehicles:[];
+data.roads=Array.isArray(data.roads)?data.roads:[];
+data.coins=Number(data.coins)||1000;
+let camera={x:0,y:0};
+let keys={};
+let traffic=[];
+let last=0;
+let messageTimer;
+
+const types=[
+ {id:"compact",name:"コンパクトカー",price:500,speed:3,color:"#e8e8e8"},
+ {id:"sports",name:"スポーツカー",price:1800,speed:5,color:"#df3838"},
+ {id:"truck",name:"トラック",price:2500,speed:2.5,color:"#d7a23b"},
+ {id:"van",name:"ワゴン車",price:1400,speed:3.5,color:"#397bc4"}
+];
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){toast("保存できませんでした")}
+ updateHUD();
+}
+function toast(s){
+ const el=document.getElementById("message");
+ el.textContent=s;el.style.display="block";
+ clearTimeout(messageTimer);
+ messageTimer=setTimeout(()=>el.style.display="none",1800);
+}
+function updateHUD(){
+ document.getElementById("coins").textContent=data.coins;
+ document.getElementById("garageCoins").textContent=data.coins;
+ document.getElementById("vehicleCount").textContent=data.vehicles.length;
+ document.getElementById("landCount").textContent=data.land.length;
+ document.getElementById("trafficCount").textContent=traffic.length;
+ const v=data.vehicles.find(x=>x.id===data.activeVehicle);
+ document.getElementById("vehicleName").textContent=v?v.name:"車両なし";
+ document.getElementById("mode").textContent=data.driving?"運転中":"徒歩";
+ document.getElementById("action").textContent=data.driving?"降りる":"乗る";
+}
+function worldToScreen(x,y){
+ return {x:x-camera.x+innerWidth/2,y:y-camera.y+innerHeight/2};
+}
+function rect(x,y,w,h,color){
+ const p=worldToScreen(x,y);
+ ctx.fillStyle=color;ctx.fillRect(p.x,p.y,w,h);
+}
+function line(x1,y1,x2,y2,color,width=2){
+ const a=worldToScreen(x1,y1),b=worldToScreen(x2,y2);
+ ctx.strokeStyle=color;ctx.lineWidth=width;
+ ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+}
+function circle(x,y,r,color){
+ const p=worldToScreen(x,y);
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();
+}
+function drawRoad(x,y,w,h){
+ rect(x,y,w,h,"#343b43");
+ if(w>h){
+  for(let i=0;i<w;i+=48)rect(x+i,y+h/2-2,25,4,"#e9d88a");
+ }else{
+  for(let i=0;i<h;i+=48)rect(x+w/2-2,y+i,4,25,"#e9d88a");
+ }
+}
+function drawGrid(){
+ const step=80;
+ const left=camera.x-innerWidth/2;
+ const top=camera.y-innerHeight/2;
+ ctx.strokeStyle="#ffffff0c";ctx.lineWidth=1;
+ for(let x=Math.floor(left/step)*step;x<left+innerWidth+step;x+=step)line(x,top,x,top+innerHeight,"#ffffff0c",1);
+ for(let y=Math.floor(top/step)*step;y<top+innerHeight+step;y+=step)line(left,y,left+innerWidth,y,"#ffffff0c",1);
+}
+function drawLand(){
+ for(const p of data.land){
+  const s=worldToScreen(p.x,p.y);
+  ctx.strokeStyle="#d6b45a";ctx.lineWidth=3;
+  ctx.strokeRect(s.x-200,s.y-200,400,400);
+  ctx.fillStyle="#d6b45a12";ctx.fillRect(s.x-200,s.y-200,400,400);
+ }
+}
+function drawBuildings(){
+ for(const b of data.buildings){
+  const p=worldToScreen(b.x,b.y);
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(b.angle||0);
+  ctx.fillStyle=b.color||"#a3a9b0";
+  ctx.fillRect(-b.size/2,-b.size/2,b.size,b.size);
+  ctx.fillStyle="#293747";ctx.fillRect(-b.size/4,-b.size/4,b.size/2,b.size/2);
+  ctx.restore();
+ }
+}
+function drawVehicles(){
+ for(const v of data.vehicles){
+  const p=worldToScreen(v.x,v.y);
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(v.angle||0);
+  ctx.fillStyle=v.color||"#eee";
+  ctx.fillRect(-22,-12,44,24);
+  ctx.fillStyle="#17283a";ctx.fillRect(-9,-9,18,18);
+  ctx.fillStyle="#f5e8a4";ctx.fillRect(17,-9,5,6);ctx.fillRect(17,3,5,6);
+  ctx.restore();
+ }
+}
+function drawTraffic(){
+ for(const t of traffic){
+  const p=worldToScreen(t.x,t.y);
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(t.angle);
+  ctx.fillStyle=t.color;ctx.fillRect(-18,-9,36,18);
+  ctx.fillStyle="#263747";ctx.fillRect(-7,-7,14,14);
+  ctx.restore();
+ }
+}
+function drawPlayer(){
+ if(data.driving)return;
+ const p=worldToScreen(data.player.x,data.player.y);
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(data.player.angle);
+ ctx.fillStyle="#f0c46b";ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#26394c";ctx.fillRect(5,-3,10,6);
+ ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,innerWidth,innerHeight);
+ ctx.fillStyle="#497b4d";ctx.fillRect(0,0,innerWidth,innerHeight);
+ drawGrid();
+ for(const r of data.roads)drawRoad(r.x,r.y,r.w,r.h);
+ drawLand();drawBuildings();drawTraffic();drawVehicles();drawPlayer();
+}
+function spawnTraffic(){
+ if(!data.trafficEnabled||traffic.length>=12)return;
+ const horizontal=Math.random()>.5;
+ const offset=(Math.random()-.5)*500;
+ traffic.push({
+  x:horizontal?camera.x-600:camera.x+offset,
+  y:horizontal?camera.y+offset:camera.y-600,
+  angle:horizontal?0:Math.PI/2,
+  horizontal,
+  color:["#d94d4d","#e6e6e6","#3d8cc7","#d4a33c"][Math.floor(Math.random()*4)],
+  speed:1+Math.random()*1.3
+ });
+}
+function updateTraffic(){
+ for(const t of traffic){
+  if(t.horizontal)t.x+=t.speed;
+  else t.y+=t.speed;
+ }
+ traffic=traffic.filter(t=>Math.abs(t.x-camera.x)<1000&&Math.abs(t.y-camera.y)<1000);
+ if(Math.random()<.025)spawnTraffic();
+}
+function update(dt){
+ const p=data.player;
+ const v=data.vehicles.find(x=>x.id===data.activeVehicle);
+ const speed=data.driving&&v?v.speed:2.5;
+ let dx=0,dy=0;
+ if(keys.left||keys.a)dx-=1;
+ if(keys.right||keys.d)dx+=1;
+ if(keys.forward||keys.w)dy-=1;
+ if(keys.back||keys.s)dy+=1;
+ if(dx||dy){
+  const len=Math.hypot(dx,dy);dx/=len;dy/=len;
+  if(data.driving&&v){
+   v.angle=Math.atan2(dy,dx);
+   v.x+=dx*speed*dt;
+   v.y+=dy*speed*dt;
+  }else{
+   p.angle=Math.atan2(dy,dx);
+   p.x+=dx*speed*dt;
+   p.y+=dy*speed*dt;
+  }
+ }
+ if(data.driving&&v){camera.x=v.x;camera.y=v.y}
+ else{camera.x=p.x;camera.y=p.y}
+ updateTraffic();
+}
+function loop(t){
+ const dt=Math.min((t-last)/16.67||1,2);last=t;
+ update(dt);draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function nearestVehicle(){
+ let best=null,dist=65;
+ for(const v of data.vehicles){
+  const d=Math.hypot(v.x-data.player.x,v.y-data.player.y);
+  if(d<dist){best=v;dist=d}
+ }
+ return best;
+}
+function action(){
+ if(data.driving){
+  const v=data.vehicles.find(x=>x.id===data.activeVehicle);
+  if(v){data.player.x=v.x+35;data.player.y=v.y+20}
+  data.driving=false;save();toast("車から降りました");return;
+ }
+ const v=nearestVehicle();
+ if(!v){toast("近くに自分の車両がありません");return}
+ data.activeVehicle=v.id;data.driving=true;save();toast(v.name+"に乗りました");
+}
+function openGarage(){
+ const el=document.getElementById("garage");
+ el.style.display="block";
+ const list=document.getElementById("vehicleList");
+ list.innerHTML="";
+ for(const t of types){
+  const row=document.createElement("div");
+  row.style.margin="12px 0";
+  const owned=data.vehicles.some(v=>v.type===t.id);
+  const b=document.createElement("button");
+  b.textContent=owned?"所持済み":`購入 ${t.price}G`;
+  b.disabled=owned||data.coins<t.price;
+  b.onclick=()=>buyVehicle(t);
+  row.textContent=`${t.name}　${t.price}G `;
+  row.appendChild(b);list.appendChild(row);
+ }
+ data.vehicles.forEach(v=>{
+  const row=document.createElement("div");
+  row.style.margin="12px 0";
+  row.textContent=v.name+"　";
+  const use=document.createElement("button");
+  use.textContent="呼び出す";
+  use.onclick=()=>{data.activeVehicle=v.id;v.x=data.player.x+55;v.y=data.player.y;data.driving=false;save();toast("車両を呼び出しました")};
+  row.appendChild(use);
+  const paint=document.createElement("input");
+  paint.type="color";paint.value=v.color||"#eeeeee";
+  paint.oninput=()=>{v.color=paint.value;save()};
+  row.appendChild(paint);
+  list.appendChild(row);
+ });
+ updateHUD();
+}
+function buyVehicle(t){
+ if(data.coins<t.price)return toast("所持金が足りません");
+ data.coins-=t.price;
+ const v={id:"v"+Date.now()+Math.random().toString(16).slice(2),type:t.id,name:t.name,x:data.player.x+55,y:data.player.y,angle:0,speed:t.speed,color:t.color};
+ data.vehicles.push(v);data.activeVehicle=v.id;
+ save();openGarage();toast(t.name+"を購入しました");
+}
+function claimLand(){
+ const x=Math.round(data.player.x/400)*400;
+ const y=Math.round(data.player.y/400)*400;
+ if(data.land.some(p=>p.x===x&&p.y===y))return toast("この土地は取得済みです");
+ if(data.coins<100)return toast("土地取得には100G必要です");
+ data.coins-=100;data.land.push({x,y});save();toast("土地を取得しました");
+}
+function build(){
+ const owned=data.land.some(p=>Math.abs(data.player.x-p.x)<=200&&Math.abs(data.player.y-p.y)<=200);
+ if(!owned)return toast("先に土地を取得してください");
+ if(data.coins<150)return toast("建築には150G必要です");
+ data.coins-=150;
+ data.buildings.push({x:data.player.x+45,y:data.player.y,size:50,color:"#b7a58c",angle:0});
+ save();toast("建物を建築しました");
+}
+function addRoad(){
+ data.roads.push({x:Math.round(data.player.x/100)*100-150,y:Math.round(data.player.y/100)*100-15,w:300,h:30});
+ save();toast("道路を設置しました");
+}
+function bindHold(id,name){
+ const el=document.getElementById(id);
+ const start=e=>{e.preventDefault();keys[name]=true};
+ const stop=e=>{e.preventDefault();keys[name]=false};
+ el.addEventListener("pointerdown",start);
+ el.addEventListener("pointerup",stop);
+ el.addEventListener("pointerleave",stop);
+ el.addEventListener("pointercancel",stop);
+}
+bindHold("left","left");bindHold("right","right");
+bindHold("forward","forward");bindHold("back","back");
+addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ if(k==="arrowleft"||k==="a")keys.left=true;
+ if(k==="arrowright"||k==="d")keys.right=true;
+ if(k==="arrowup"||k==="w")keys.forward=true;
+ if(k==="arrowdown"||k==="s")keys.back=true;
+ if(k==="e")action();
+ if(k==="g")openGarage();
+ if(k==="l")claimLand();
+ if(k==="b")build();
+ if(k==="r")addRoad();
+});
+addEventListener("keyup",e=>{
+ const k=e.key.toLowerCase();
+ if(k==="arrowleft"||k==="a")keys.left=false;
+ if(k==="arrowright"||k==="d")keys.right=false;
+ if(k==="arrowup"||k==="w")keys.forward=false;
+ if(k==="arrowdown"||k==="s")keys.back=false;
+});
+document.getElementById("action").onclick=action;
+document.getElementById("garageBtn").onclick=openGarage;
+document.getElementById("closeGarage").onclick=()=>document.getElementById("garage").style.display="none";
+document.getElementById("garage").addEventListener("click",e=>{if(e.target.id==="garage")e.currentTarget.style.display="none"});
+document.getElementById("garageBtn").addEventListener("contextmenu",e=>{e.preventDefault();claimLand()});
+canvas.addEventListener("pointerdown",e=>{
+ if(e.target!==canvas)return;
+});
+updateHUD();
+})();
+</script>
+</body>
+</html>
