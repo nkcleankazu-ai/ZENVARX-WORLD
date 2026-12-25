@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V51 — City Energy System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V51</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市電力・発電管理システム</h3>
+<div id="message">発電施設を建設して街に電力を供給しよう。</div>
+<div class="buttons">
+<button onclick="setMode('solar')">☀️ 太陽光発電 700G</button>
+<button onclick="setMode('wind')">🌬️ 風力発電 900G</button>
+<button onclick="setMode('thermal')">🔥 火力発電 1200G</button>
+<button onclick="setMode('hydro')">💧 水力発電 1000G</button>
+<button onclick="setMode('battery')">🔋 蓄電施設 500G</button>
+<button onclick="setMode('grid')">⚡ 送電設備 150G</button>
+<button onclick="generatePower()">発電する</button>
+<button onclick="supplyPower()">街へ送電</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="collectFees()">電気料金回収</button>
+<button onclick="repairSelected()">施設を修理</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">電力レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ solar:{name:"太陽光発電所",icon:"☀️",cost:700,output:70},
+ wind:{name:"風力発電所",icon:"🌬️",cost:900,output:100},
+ thermal:{name:"火力発電所",icon:"🔥",cost:1200,output:150},
+ hydro:{name:"水力発電所",icon:"💧",cost:1000,output:110},
+ battery:{name:"蓄電施設",icon:"🔋",cost:500,output:0},
+ grid:{name:"送電設備",icon:"⚡",cost:150,output:0}
+};
+
+function defaults(){
+ return{
+  facilities:[],
+  energy:0,
+  demand:50,
+  supplied:0,
+  coverage:0,
+  totalGenerated:0,
+  totalSupplied:0,
+  totalRevenue:0,
+  renewable:0,
+  pollution:0,
+  level:1,
+  lastReport:"電力実績はまだありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ energySystem:defaults(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select",selected=null,logs=[],tiles=[];
+
+function n(v){
+ const x=Number(v);
+ return Number.isFinite(x)?Math.max(0,Math.floor(x)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalize(source){
+ const e=merge(defaults(),source);
+ if(!Array.isArray(e.facilities))e.facilities=[];
+ e.facilities=e.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ e.facilities.forEach(v=>{
+  v.x=Number(v.x);v.y=Number(v.y);
+  v.level=Math.max(1,n(v.level));
+  v.condition=Math.min(100,n(v.condition===undefined?100:v.condition));
+ });
+ for(const k of ["energy","demand","supplied","coverage","totalGenerated","totalSupplied","totalRevenue","renewable","pollution","level"])e[k]=n(e[k]);
+ e.demand=Math.max(1,e.demand);
+ e.coverage=Math.min(100,e.coverage);
+ e.level=Math.max(1,e.level);
+ return e;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.energySystem=normalize(old.energySystem);
+
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){
+  msg("保存データを読み込めませんでした。");
+ }
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.energySystem=data.energySystem;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){
+  msg("保存に失敗しました。");
+  return false;
+ }
+}
+function facilityAt(x,y){
+ return data.energySystem.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(facilityAt(x,y)||has(data.buildings,x,y)||has(data.roads,x,y)||has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(has(data.industry.sites,x,y))return true;
+
+ for(const key of ["tourism","education","healthcare","security","disaster","waterSystem"]){
+  const a=data[key]&&data[key].facilities;
+  if(Array.isArray(a)&&has(a,x,y))return true;
+  const b=data[key]&&data[key].sites;
+  if(Array.isArray(b)&&has(b,x,y))return true;
+ }
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const f=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const hf=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+
+  const education=data.education&&Array.isArray(data.education.facilities)&&data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const medical=data.healthcare&&Array.isArray(data.healthcare.facilities)&&data.healthcare.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const security=data.security&&Array.isArray(data.security.facilities)&&data.security.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+
+  tile.className="tile";
+  tile.textContent="";
+
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(hf)tile.textContent=hf.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=({hospital:"🏥",clinic:"🩺",pharmacy:"💊",care:"🧑‍🦽",wellness:"💪"})[medical.type]||"🏥";
+  if(security)tile.textContent=({police:"🚓",station:"👮",camera:"📹",light:"💡",guard:"🛡️",patrol:"🚨"})[security.type]||"🚓";
+
+  if(f)tile.textContent=TYPES[f.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const e=data.energySystem;
+ document.getElementById("stats").innerHTML="所持金 "+n(data.coins)+"G<br>電力 "+n(e.energy)+"kWh";
+}
+function setMode(next){
+ mode=next;selected=null;
+ msg(next==="select"?"発電施設を選択してください。":TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const f=facilityAt(x,y);
+  if(f)showFacility(f);
+  else{
+   msg("発電施設はありません。");
+   document.getElementById("details").textContent="座標："+x+","+y;
+  }
+  render();
+  return;
+ }
+ if(TYPES[mode])build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const f={id:"energy_"+Date.now()+"_"+Math.floor(Math.random()*10000),type,x,y,level:1,condition:100};
+ data.energySystem.facilities.push(f);
+ mode="select";selected={x,y};
+ log(TYPES[type].name+"を建設しました。");
+ msg(TYPES[type].name+"を建設しました。");
+ save();render();showFacility(f);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML=
+ "<b>"+TYPES[f.type].name+"</b><br>"+
+ "位置："+f.x+","+f.y+"<br>"+
+ "レベル："+n(f.level)+"<br>"+
+ "状態："+n(f.condition)+"%<br>"+
+ "発電能力："+TYPES[f.type].output*n(f.level)+"kWh<br>"+
+ "<button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>"+
+ "<button onclick=\"repairFacility('"+f.id+"')\">施設を修理</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.energySystem.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=n(f.level)*400;
+ if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;f.level++;f.condition=100;
+ log(TYPES[f.type].name+"を強化しました。");
+ save();render();showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に発電施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);
+ if(!f){msg("選択場所に発電施設がありません。");return}
+ upgradeFacility(f.id);
+}
+function repairFacility(id){
+ const f=data.energySystem.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=Math.max(20,(100-n(f.condition))*5);
+ if(n(data.coins)<cost){msg("修理資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;f.condition=100;
+ log(TYPES[f.type].name+"を修理しました。");
+ save();render();showFacility(f);
+}
+function repairSelected(){
+ if(!selected){msg("先に発電施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);
+ if(!f){msg("選択場所に発電施設がありません。");return}
+ repairFacility(f.id);
+}
+function generatePower(){
+ const e=data.energySystem;
+ const sources=e.facilities.filter(f=>["solar","wind","thermal","hydro"].includes(f.type)&&f.condition>0);
+ if(!sources.length){msg("発電施設を建設してください。");return}
+
+ const batteries=e.facilities.filter(f=>f.type==="battery");
+ const storage=batteries.reduce((s,f)=>s+200*n(f.level),0);
+ const maxStorage=storage>0?storage:100;
+ const generated=sources.reduce((s,f)=>{
+  let output=TYPES[f.type].output*n(f.level)*f.condition/100;
+  if(f.type==="solar")output*=.8;
+  if(f.type==="wind")output*=.85;
+  return s+output;
+ },0);
+ const amount=Math.floor(generated);
+ const actual=Math.min(amount,Math.max(0,maxStorage-e.energy));
+ if(actual<=0){msg("蓄電容量がいっぱいです。蓄電施設を増設してください。");return}
+
+ e.energy+=actual;
+ e.totalGenerated+=actual;
+ const renewable=sources.filter(f=>["solar","wind","hydro"].includes(f.type)).reduce((s,f)=>s+TYPES[f.type].output*n(f.level)*f.condition/100,0);
+ e.renewable+=Math.floor(renewable);
+ e.pollution+=sources.filter(f=>f.type==="thermal").length*3;
+ log(actual+"kWhを発電しました。");
+ msg(actual+"kWhを蓄電しました。");
+ save();render();showReport();
+}
+function supplyPower(){
+ const e=data.energySystem;
+ const grids=e.facilities.filter(f=>f.type==="grid"&&f.condition>0).length;
+ if(e.energy<=0){msg("電力がありません。先に発電してください。");return}
+ if(grids===0){msg("送電設備を建設してください。");return}
+
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const homes=Array.isArray(data.housing.homes)?data.housing.homes.length:0;
+ const industrial=Array.isArray(data.industry.sites)?data.industry.sites.length:0;
+ const demand=Math.max(20,residents*8+homes*12+industrial*25);
+ const capacity=grids*100;
+ const supplied=Math.min(e.energy,demand,capacity);
+ e.energy-=supplied;
+ e.supplied=supplied;
+ e.demand=demand;
+ e.totalSupplied+=supplied;
+ e.coverage=Math.min(100,Math.floor(supplied/demand*100));
+ log(supplied+"kWhを街へ送電しました。");
+ msg(supplied+"kWhを街へ供給しました。需要 "+demand+"kWh。");
+ save();render();showReport();
+}
+function collectFees(){
+ const e=data.energySystem;
+ if(e.totalSupplied<=0){msg("まだ送電実績がありません。");return}
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const fees=Math.max(30,residents*20+Math.floor(e.supplied/2));
+ data.coins+=fees;e.totalRevenue+=fees;
+ log("電気料金"+fees+"Gを回収しました。");
+ msg("電気料金"+fees+"Gを回収しました。");
+ save();render();showReport();
+}
+function advanceDay(){
+ data.day++;
+ const e=data.energySystem;
+ const upkeep=e.facilities.reduce((s,f)=>s+n(f.level)*4,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ e.facilities.forEach(f=>f.condition=Math.max(0,n(f.condition)-1));
+ if(e.coverage<50)e.pollution=Math.max(0,e.pollution-1);
+ msg("DAY "+data.day+"。発電施設維持費 "+upkeep+"Gを支払いました。");
+ log("1日経過。電力供給率 "+e.coverage+"%。");
+ save();render();showReport();
+}
+function showReport(){
+ const e=data.energySystem;
+ const counts={solar:0,wind:0,thermal:0,hydro:0,battery:0,grid:0};
+ e.facilities.forEach(f=>{if(counts[f.type]!==undefined)counts[f.type]++});
+ const generated=e.totalGenerated;
+ const renewable=e.renewable;
+ const ratio=generated?Math.min(100,Math.floor(renewable/generated*100)):0;
+
+ document.getElementById("details").innerHTML=
+ "<b>都市電力レポート</b><br>"+
+ "蓄電量："+n(e.energy)+"kWh<br>"+
+ "直近の電力需要："+n(e.demand)+"kWh<br>"+
+ "直近の供給量："+n(e.supplied)+"kWh<br>"+
+ "電力供給率："+n(e.coverage)+"%<br>"+
+ "太陽光発電所："+counts.solar+"<br>"+
+ "風力発電所："+counts.wind+"<br>"+
+ "火力発電所："+counts.thermal+"<br>"+
+ "水力発電所："+counts.hydro+"<br>"+
+ "蓄電施設："+counts.battery+"<br>"+
+ "送電設備："+counts.grid+"<br>"+
+ "累計発電量："+generated+"kWh<br>"+
+ "再生可能エネルギー比率："+ratio+"%<br>"+
+ "環境負荷ポイント："+n(e.pollution)+"<br>"+
+ "累計送電量："+n(e.totalSupplied)+"kWh<br>"+
+ "電気料金収入："+n(e.totalRevenue)+"G";
+ msg("都市電力レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
