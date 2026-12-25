@@ -1,0 +1,213 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V39 — Disaster Recovery System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eef5ff;font-family:system-ui,sans-serif}
+header{height:54px;background:#17283c;padding:9px 13px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{text-align:right;font-size:11px;color:#d2e3f4}
+main{height:calc(100dvh - 54px);display:flex;flex-direction:column}
+#world{flex:1;overflow:auto;padding:12px;background:#477c55}
+#map{width:780px;height:780px;margin:auto;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#304b3a;padding:3px}
+.tile{background:#6a9b65;border:1px solid #80aa76;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:19px;position:relative}
+.tile.road{background:#454d56}
+.tile.building{background:#927d60}
+.tile.damaged{background:#9a3939}
+.tile.selected{outline:3px solid #ffe36c;z-index:2}
+#panel{background:#17283c;padding:10px;border-top:1px solid #40566c;max-height:43%;overflow:auto}
+h3{font-size:13px;margin:0 0 8px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{background:#263e56;border:1px solid #526b83;color:white;border-radius:7px;padding:10px 4px;font-size:11px;min-height:40px}
+button.active{background:#a97824;border-color:#ffd36a}
+#info{font-size:11px;line-height:1.6;color:#d2e1ef;margin-top:8px}
+#log{font-size:10px;line-height:1.6;color:#a9c6dc;margin-top:6px}
+@media(min-width:700px){#panel{max-height:250px}.buttons{grid-template-columns:repeat(8,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD V39</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"><div id="map"></div></div>
+<section id="panel">
+<h3>災害復旧・都市再建センター</h3>
+<div class="buttons">
+<button id="inspectBtn">被害調査</button>
+<button id="clearBtn">瓦礫撤去</button>
+<button id="roadBtn">道路復旧</button>
+<button id="buildingBtn">建物修復</button>
+<button id="supplyBtn">物資支援</button>
+<button id="volunteerBtn">住民ボランティア</button>
+<button id="rebuildBtn">都市再建</button>
+<button id="saveBtn">保存</button>
+</div>
+<div id="info">災害後の都市を復旧しよう。現場を選択して各作業を実施できます。</div>
+<div id="log">復旧センター稼働中。</div>
+</section>
+</main>
+<script>
+(()=>{
+"use strict";
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const map=document.getElementById("map");
+const stats=document.getElementById("stats");
+const info=document.getElementById("info");
+const log=document.getElementById("log");
+let data={
+money:1000,buildings:[],roads:[],stops:[],routes:[],buses:[],
+emergency:[],incidents:[],population:0,
+safety:50,damage:0,rescued:0,day:1,
+recovery:{cleared:[],roadRepairs:[],buildingRepairs:[],supplies:0,volunteers:0,rebuilds:0},
+selected:null,mode:"inspect"
+};
+let messages=[];
+function say(t){
+ messages.unshift("・"+t);
+ messages=messages.slice(0,5);
+ log.innerHTML=messages.join("<br>");
+}
+function update(){
+ stats.textContent="資金 "+data.money+"G｜被害 "+data.damage+"｜復旧 "+data.recovery.rebuilds+"件";
+}
+function has(list,x,y){return list.some(v=>v.x===x&&v.y===y)}
+function incidentAt(x,y){return data.incidents.find(v=>v.x===x&&v.y===y&&v.active)}
+function buildingAt(x,y){return data.buildings.find(v=>v.x===x&&v.y===y)}
+function roadAt(x,y){return has(data.roads,x,y)}
+function iconAt(x,y){
+ const incident=incidentAt(x,y);
+ if(incident)return incident.type==="fire"?"🔥":"⚠️";
+ if(has(data.recovery.cleared,x,y))return "🧹";
+ const e=data.emergency.find(v=>v.x===x&&v.y===y);
+ if(e)return e.icon||"🏥";
+ const b=buildingAt(x,y);
+ if(b)return b.icon||"🏠";
+ if(has(data.stops,x,y))return "🚏";
+ if(roadAt(x,y))return "🛣️";
+ return "";
+}
+function draw(){
+ map.innerHTML="";
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const el=document.createElement("div");
+   el.className="tile";
+   if(roadAt(x,y))el.classList.add("road");
+   if(buildingAt(x,y))el.classList.add("building");
+   if(incidentAt(x,y))el.classList.add("damaged");
+   if(data.selected&&data.selected.x===x&&data.selected.y===y)el.classList.add("selected");
+   el.textContent=iconAt(x,y);
+   el.addEventListener("click",()=>tap(x,y));
+   map.appendChild(el);
+  }
+ }
+ update();
+}
+function pay(cost){
+ if(data.money<cost){say("資金が不足しています");return false}
+ data.money-=cost;return true;
+}
+function tap(x,y){
+ data.selected={x,y};
+ const incident=incidentAt(x,y);
+ const building=buildingAt(x,y);
+ if(data.mode==="inspect"){
+  if(incident)say("災害現場を確認。瓦礫撤去や支援を実施してください");
+  else if(building)say("建物を確認しました。修復または再建が可能です");
+  else if(roadAt(x,y))say("道路を確認しました。道路復旧作業ができます");
+  else say("この場所に復旧対象はありません");
+ }else if(data.mode==="clear"){
+  if(!incident&&!has(data.recovery.cleared,x,y)){say("撤去する災害現場を選択してください");draw();return}
+  if(!pay(50))return;
+  if(incident)incident.active=false;
+  if(!has(data.recovery.cleared,x,y))data.recovery.cleared.push({x,y});
+  data.damage=Math.max(0,data.damage-1);
+  say("瓦礫撤去を完了しました");
+ }else if(data.mode==="road"){
+  if(!roadAt(x,y)){say("復旧する道路を選択してください");draw();return}
+  if(!pay(80))return;
+  if(!has(data.recovery.roadRepairs,x,y))data.recovery.roadRepairs.push({x,y});
+  data.safety=Math.min(100,data.safety+2);
+  say("道路を復旧しました");
+ }else if(data.mode==="building"){
+  if(!building){say("修復する建物を選択してください");draw();return}
+  if(!pay(150))return;
+  if(!has(data.recovery.buildingRepairs,x,y))data.recovery.buildingRepairs.push({x,y});
+  data.damage=Math.max(0,data.damage-2);
+  say("建物を修復しました");
+ }
+ draw();
+}
+function setMode(mode,label,description){
+ data.mode=mode;
+ ["inspectBtn","clearBtn","roadBtn","buildingBtn"].forEach(id=>document.getElementById(id).classList.remove("active"));
+ const ids={inspect:"inspectBtn",clear:"clearBtn",road:"roadBtn",building:"buildingBtn"};
+ document.getElementById(ids[mode]).classList.add("active");
+ info.textContent=description;
+ say(label+"モードに切り替えました");
+}
+document.getElementById("inspectBtn").onclick=()=>setMode("inspect","被害調査","マップ上の災害現場・道路・建物を選択して状態を確認します。");
+document.getElementById("clearBtn").onclick=()=>setMode("clear","瓦礫撤去","災害現場を選択。費用50Gで瓦礫を撤去します。");
+document.getElementById("roadBtn").onclick=()=>setMode("road","道路復旧","道路を選択。費用80Gで復旧します。");
+document.getElementById("buildingBtn").onclick=()=>setMode("building","建物修復","建物を選択。費用150Gで修復します。");
+document.getElementById("supplyBtn").onclick=()=>{
+ if(!pay(100))return;
+ data.recovery.supplies++;
+ data.safety=Math.min(100,data.safety+3);
+ say("支援物資を届けました。安全度が上昇しました");
+ draw();
+};
+document.getElementById("volunteerBtn").onclick=()=>{
+ if(!pay(120))return;
+ data.recovery.volunteers++;
+ data.damage=Math.max(0,data.damage-2);
+ say("住民ボランティアが復旧作業に参加しました");
+ draw();
+};
+document.getElementById("rebuildBtn").onclick=()=>{
+ if(data.damage>0){say("先に被害調査と復旧作業を進めてください");return}
+ if(!pay(250))return;
+ data.recovery.rebuilds++;
+ data.safety=Math.min(100,data.safety+5);
+ say("都市再建を完了しました。復旧実績が増えました");
+ draw();
+};
+function save(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  const merged={...old,...data,selected:null};
+  localStorage.setItem(KEY,JSON.stringify(merged));
+  say("都市データを保存しました");
+ }catch(e){say("保存に失敗しました")}
+}
+document.getElementById("saveBtn").onclick=save;
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  ["money","buildings","roads","stops","routes","buses","emergency","incidents"].forEach(k=>{
+   if(old[k]!==undefined)data[k]=old[k];
+  });
+  ["safety","damage","rescued","day","population"].forEach(k=>{
+   if(Number.isFinite(Number(old[k])))data[k]=Number(old[k]);
+  });
+  if(old.recovery&&typeof old.recovery==="object"){
+   data.recovery={...data.recovery,...old.recovery};
+  }
+ }catch(e){say("既存データを読み込めませんでした")}
+}
+load();
+draw();
+window.addEventListener("beforeunload",save);
+})();
+</script>
+</body>
+</html>
