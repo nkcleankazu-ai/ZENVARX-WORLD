@@ -1,0 +1,188 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V35 — City Events</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#fff;font-family:system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#hud{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:7px;flex-wrap:wrap;pointer-events:none}
+.pill{background:#172b40ed;border:1px solid #54708a;border-radius:10px;padding:8px 10px;font-size:12px}
+#panel{position:absolute;bottom:12px;left:10px;right:10px;background:#14283bee;border:1px solid #52718c;border-radius:15px;padding:12px;max-height:43vh;overflow:auto}
+#actions{display:flex;gap:7px;flex-wrap:wrap}
+button{background:#d5b66c;color:#182333;border:0;border-radius:9px;padding:10px 12px;font-weight:700;font-size:12px}
+button.alt{background:#29445e;color:#fff;border:1px solid #66839b}
+#message{font-size:12px;color:#d8e7f5;margin-top:8px;min-height:18px}
+#topright{position:absolute;right:10px;top:65px;display:flex;flex-direction:column;gap:7px}
+#topright button{background:#29445e;color:#fff}
+#details{font-size:12px;color:#d8e7f5}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+<div class="pill">ZENVARX WORLD V35</div>
+<div class="pill" id="money">所持金 0G</div>
+<div class="pill" id="residents">住民 0人</div>
+<div class="pill" id="rep">街の評判 0</div>
+<div class="pill" id="event">イベント なし</div>
+</div>
+<div id="topright">
+<button onclick="advanceDay()">1日進める</button>
+<button onclick="saveGame()">保存</button>
+</div>
+<div id="panel">
+<b>🎆 街のイベント・地域活性化</b>
+<div id="actions">
+<button onclick="startEvent('祭り')">祭り開催 300G</button>
+<button onclick="startEvent('フリーマーケット')">フリマ開催 150G</button>
+<button onclick="startEvent('花火大会')">花火大会 500G</button>
+<button onclick="startEvent('音楽祭')">音楽祭 400G</button>
+<button class="alt" onclick="build('park')">公園 200G</button>
+<button class="alt" onclick="build('shop')">店舗 500G</button>
+<button class="alt" onclick="eventHistory()">開催履歴</button>
+</div>
+<div id="message">イベントを開催して街を盛り上げよう。</div>
+<div id="details"></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight,dpr=devicePixelRatio||1;
+let cam={x:0,y:0},drag=null,fireworks=[];
+const KEY='zenvarx-continent-v2';
+let data;
+function fresh(){return {money:1500,day:1,buildings:[],residents:[],relationships:[],families:[],reputation:0,events:[],activeEvent:null,selected:null}}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||'{}');
+  data={...fresh(),...old};
+  data.money=Number(data.money??1500);
+  data.buildings=Array.isArray(data.buildings)?data.buildings:[];
+  data.residents=Array.isArray(data.residents)?data.residents:[];
+  data.events=Array.isArray(data.events)?data.events:[];
+  data.reputation=Number(data.reputation||0);
+  data.buildings.forEach(b=>{if(b.kind==='home')b.kind='house'});
+  data.residents.forEach((r,i)=>{
+   r.id=r.id??Date.now()+i;r.name=r.name||'住民'+(i+1);
+   r.x=Number.isFinite(r.x)?r.x:(i%5)*35-70;
+   r.y=Number.isFinite(r.y)?r.y:Math.floor(i/5)*35;
+   r.happiness=Number.isFinite(r.happiness)?r.happiness:60;
+  });
+ }catch(e){data=fresh()}
+}
+function saveGame(){localStorage.setItem(KEY,JSON.stringify(data));say('保存しました')}
+function say(t){document.getElementById('message').textContent=t}
+function resize(){
+ W=innerWidth;H=innerHeight;dpr=devicePixelRatio||1;
+ canvas.width=W*dpr;canvas.height=H*dpr;
+ canvas.style.width=W+'px';canvas.style.height=H+'px';
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+function pos(x,y){return {x:x-cam.x+W/2,y:y-cam.y+H/2}}
+function world(x,y){return {x:x+cam.x-W/2,y:y+cam.y-H/2}}
+function build(kind){
+ const costs={park:200,shop:500,house:300,factory:800};
+ if(data.money<costs[kind]){say('資金が足りません');return}
+ const x=Math.round(cam.x/80)*80,y=Math.round(cam.y/80)*80;
+ if(data.buildings.some(b=>Math.hypot(b.x-x,b.y-y)<55)){say('そこには建物があります');return}
+ data.money-=costs[kind];data.buildings.push({kind,x,y,level:1});
+ say('建物を建設しました');saveGame();
+}
+function startEvent(type){
+ if(data.activeEvent){say('現在イベント開催中です');return}
+ const costs={'祭り':300,'フリーマーケット':150,'花火大会':500,'音楽祭':400};
+ const cost=costs[type];
+ if(data.money<cost){say('開催資金が足りません');return}
+ if(!data.residents.length){say('住民がいないため開催できません');return}
+ data.money-=cost;
+ data.activeEvent={type,days:1,participants:0,revenue:0};
+ const count=Math.min(data.residents.length,Math.floor(data.residents.length*(.5+data.reputation/200)));
+ data.activeEvent.participants=Math.max(1,count);
+ data.residents.forEach(r=>r.happiness=Math.min(100,(r.happiness||60)+8));
+ const income={'祭り':count*35,'フリーマーケット':count*25,'花火大会':count*50,'音楽祭':count*40}[type];
+ data.activeEvent.revenue=income;
+ data.money+=income;
+ data.reputation=Math.min(100,data.reputation+({'祭り':5,'フリーマーケット':3,'花火大会':8,'音楽祭':6}[type]));
+ data.events.unshift({day:data.day,type,participants:count,revenue:income,cost});
+ data.events=data.events.slice(0,50);
+ if(type==='花火大会')for(let i=0;i<35;i++)fireworks.push({x:Math.random()*W,y:Math.random()*H*.5,life:50+Math.random()*50});
+ say(type+'を開催！参加者'+count+'人、収益'+income+'G');
+ saveGame();
+}
+function advanceDay(){
+ data.day++;
+ if(data.activeEvent)data.activeEvent=null;
+ const shops=data.buildings.filter(b=>b.kind==='shop').length;
+ const factories=data.buildings.filter(b=>b.kind==='factory').length;
+ const daily=shops*80+factories*140;
+ data.money+=daily;
+ data.residents.forEach(r=>r.happiness=Math.max(0,Math.min(100,(r.happiness||60)-1)));
+ say('第'+data.day+'日目。通常収益 '+daily+'G');
+ saveGame();
+}
+function eventHistory(){
+ const el=document.getElementById('details');
+ if(!data.events.length){el.textContent='開催履歴はありません';return}
+ el.innerHTML='<b>イベント開催履歴</b>'+data.events.map(e=>'<p>'+e.day+'日目 '+e.type+' / 参加 '+e.participants+'人 / 売上 '+e.revenue+'G / 費用 '+e.cost+'G</p>').join('');
+}
+function updateHUD(){
+ document.getElementById('money').textContent='所持金 '+Math.floor(data.money)+'G';
+ document.getElementById('residents').textContent='住民 '+data.residents.length+'人';
+ document.getElementById('rep').textContent='街の評判 '+data.reputation;
+ document.getElementById('event').textContent='イベント '+(data.activeEvent?data.activeEvent.type:'なし');
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#56834d';ctx.fillRect(0,0,W,H);
+ for(let x=-((cam.x+W/2)%80);x<W;x+=80){ctx.strokeStyle='#ffffff18';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ for(let y=-((cam.y+H/2)%80);y<H;y+=80){ctx.strokeStyle='#ffffff18';ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ for(let i=-5;i<=5;i++){const p=pos(i*240,0);ctx.fillStyle='#777b78';ctx.fillRect(p.x-9,p.y-1500,18,3000)}
+ data.buildings.forEach(b=>{
+  const p=pos(b.x,b.y);
+  ctx.fillStyle=({house:'#d5a76d',shop:'#4d9fc4',factory:'#858c9b',park:'#48a86b'})[b.kind]||'#aaa';
+  ctx.fillRect(p.x-25,p.y-22,50,44);
+  ctx.fillStyle='#263747';ctx.fillRect(p.x-7,p.y+5,14,17);
+ });
+ data.residents.forEach(r=>{
+  const p=pos(r.x,r.y);ctx.fillStyle='#f2d3a0';
+  ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#263747';ctx.fillRect(p.x-5,p.y+6,10,12);
+ });
+ const me=pos(0,0);ctx.fillStyle='#fff0b5';ctx.beginPath();ctx.arc(me.x,me.y,9,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#243448';ctx.fillRect(me.x-6,me.y+8,12,14);
+ fireworks=fireworks.filter(f=>f.life>0);
+ fireworks.forEach(f=>{
+  ctx.fillStyle='rgba(255,220,120,'+(f.life/100)+')';
+  ctx.beginPath();ctx.arc(f.x,f.y,Math.max(1,(100-f.life)/8),0,Math.PI*2);ctx.fill();f.life--;
+ });
+ if(data.activeEvent){
+  ctx.fillStyle='#ffe7a8';ctx.font='bold 18px sans-serif';ctx.textAlign='center';
+  ctx.fillText('🎉 '+data.activeEvent.type+' 開催中！',W/2,H*.22);
+ }
+ updateHUD();requestAnimationFrame(draw);
+}
+canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:false}});
+canvas.addEventListener('pointermove',e=>{
+ if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(Math.abs(dx)+Math.abs(dy)>5)drag.moved=true;
+ cam.x=drag.cx-dx;cam.y=drag.cy-dy;
+});
+canvas.addEventListener('pointerup',e=>{
+ if(!drag)return;
+ if(!drag.moved){
+  const p=world(e.clientX,e.clientY);
+  const r=data.residents.find(r=>Math.hypot(r.x-p.x,r.y-p.y)<20);
+  if(r)say(r.name+' / 満足度 '+r.happiness+'%');
+ }
+ drag=null;
+});
+window.build=build;window.startEvent=startEvent;window.advanceDay=advanceDay;window.saveGame=saveGame;window.eventHistory=eventHistory;
+load();resize();addEventListener('resize',resize);draw();
+})();
+</script>
+</body>
+</html>
