@@ -1,0 +1,226 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V41 — City Commerce System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eef5ff;font-family:system-ui,sans-serif}
+header{height:54px;background:#17283c;padding:9px 13px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{text-align:right;font-size:11px;color:#d2e3f4}
+main{height:calc(100dvh - 54px);display:flex;flex-direction:column}
+#world{flex:1;overflow:auto;padding:12px;background:#477c55}
+#map{width:780px;height:780px;margin:auto;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#304b3a;padding:3px}
+.tile{background:#6a9b65;border:1px solid #80aa76;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:19px;position:relative}
+.tile.road{background:#454d56}
+.tile.building{background:#927d60}
+.tile.selected{outline:3px solid #ffe36c;z-index:2}
+#panel{background:#17283c;padding:10px;border-top:1px solid #40566c;max-height:43%;overflow:auto}
+h3{font-size:13px;margin:0 0 8px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{background:#263e56;border:1px solid #526b83;color:white;border-radius:7px;padding:10px 4px;font-size:11px;min-height:40px}
+button.active{background:#a97824;border-color:#ffd36a}
+#info{font-size:11px;line-height:1.6;color:#d2e1ef;margin-top:8px}
+#log{font-size:10px;line-height:1.6;color:#a9c6dc;margin-top:6px}
+@media(min-width:700px){#panel{max-height:250px}.buttons{grid-template-columns:repeat(8,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD V41</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"><div id="map"></div></div>
+<section id="panel">
+<h3>都市商業・経済管理センター</h3>
+<div class="buttons">
+<button id="shopBtn">店舗建設</button>
+<button id="marketBtn">市場建設</button>
+<button id="factoryBtn">工場建設</button>
+<button id="officeBtn">オフィス建設</button>
+<button id="openBtn">営業開始</button>
+<button id="upgradeBtn">店舗強化</button>
+<button id="reportBtn">経済レポート</button>
+<button id="saveBtn">保存</button>
+</div>
+<div id="info">商業施設を建設して都市の経済を発展させよう。空き地を選択して建設できます。</div>
+<div id="log">商業管理センター稼働中。</div>
+</section>
+</main>
+<script>
+(()=>{
+"use strict";
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const map=document.getElementById("map");
+const stats=document.getElementById("stats");
+const info=document.getElementById("info");
+const log=document.getElementById("log");
+let data={
+money:1000,buildings:[],roads:[],stops:[],routes:[],buses:[],
+emergency:[],incidents:[],population:0,
+environment:{trees:[],parks:[],cleaned:[],waterQuality:50,renewableEnergy:0,recycled:0,score:50},
+commerce:{businesses:[],income:0,totalIncome:0,customers:0,level:1,day:1},
+selected:null,mode:"shop"
+};
+let messages=[];
+function say(t){
+ messages.unshift("・"+t);
+ messages=messages.slice(0,5);
+ log.innerHTML=messages.join("<br>");
+}
+function update(){
+ stats.textContent="資金 "+data.money+"G｜売上 "+data.commerce.totalIncome+"G｜来客 "+data.commerce.customers+"人";
+}
+function has(list,x,y){return list.some(v=>v.x===x&&v.y===y)}
+function occupied(x,y){
+ return data.buildings.some(v=>v.x===x&&v.y===y)||
+ data.emergency.some(v=>v.x===x&&v.y===y)||
+ data.roads.some(v=>v.x===x&&v.y===y)||
+ data.stops.some(v=>v.x===x&&v.y===y)||
+ (data.environment&&(
+ has(data.environment.trees||[],x,y)||
+ has(data.environment.parks||[],x,y)
+ ));
+}
+function businessAt(x,y){return data.commerce.businesses.find(v=>v.x===x&&v.y===y)}
+function iconAt(x,y){
+ const business=businessAt(x,y);
+ if(business)return business.icon;
+ const emergency=data.emergency.find(v=>v.x===x&&v.y===y);
+ if(emergency)return emergency.icon||"🏥";
+ const building=data.buildings.find(v=>v.x===x&&v.y===y);
+ if(building)return building.icon||"🏠";
+ if(has(data.stops,x,y))return "🚏";
+ if(has(data.roads,x,y))return "🛣️";
+ if(data.environment&&has(data.environment.trees||[],x,y))return "🌳";
+ if(data.environment&&has(data.environment.parks||[],x,y))return "🌲";
+ return "";
+}
+function draw(){
+ map.innerHTML="";
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const el=document.createElement("div");
+   el.className="tile";
+   if(has(data.roads,x,y))el.classList.add("road");
+   if(data.buildings.some(v=>v.x===x&&v.y===y))el.classList.add("building");
+   if(data.selected&&data.selected.x===x&&data.selected.y===y)el.classList.add("selected");
+   el.textContent=iconAt(x,y);
+   el.addEventListener("click",()=>tap(x,y));
+   map.appendChild(el);
+  }
+ }
+ update();
+}
+function pay(n){
+ if(data.money<n){say("資金が不足しています");return false}
+ data.money-=n;return true;
+}
+const types={
+ shop:{name:"店舗",icon:"🏪",cost:200,price:35},
+ market:{name:"市場",icon:"🏬",cost:350,price:60},
+ factory:{name:"工場",icon:"🏭",cost:500,price:90},
+ office:{name:"オフィス",icon:"🏢",cost:400,price:75}
+};
+function tap(x,y){
+ data.selected={x,y};
+ if(data.mode==="report"){
+  const b=businessAt(x,y);
+  if(b)say(b.name+"｜レベル "+b.level+"｜営業 "+(b.open?"中":"停止中")+"｜累計売上 "+b.total+"G");
+  else say("この場所に商業施設はありません");
+  draw();return;
+ }
+ if(data.mode==="upgrade"){
+  const b=businessAt(x,y);
+  if(!b){say("強化する店舗を選択してください");draw();return}
+  const cost=200*b.level;
+  if(!pay(cost))return;
+  b.level++;
+  b.price+=10;
+  say(b.name+"をレベル"+b.level+"に強化しました");
+  draw();return;
+ }
+ if(occupied(x,y)||businessAt(x,y)){say("この場所には建設できません");draw();return}
+ const t=types[data.mode];
+ if(!t){say("操作モードを確認してください");draw();return}
+ if(!pay(t.cost))return;
+ data.commerce.businesses.push({
+  type:data.mode,name:t.name,icon:t.icon,x,y,
+  level:1,price:t.price,open:false,total:0,customers:0
+ });
+ say(t.name+"を建設しました");
+ draw();
+}
+function setMode(mode,label,description){
+ data.mode=mode;
+ ["shopBtn","marketBtn","factoryBtn","officeBtn","upgradeBtn","reportBtn"].forEach(id=>document.getElementById(id).classList.remove("active"));
+ const ids={shop:"shopBtn",market:"marketBtn",factory:"factoryBtn",office:"officeBtn",upgrade:"upgradeBtn",report:"reportBtn"};
+ if(ids[mode])document.getElementById(ids[mode]).classList.add("active");
+ info.textContent=description;
+ say(label+"モードに切り替えました");
+}
+document.getElementById("shopBtn").onclick=()=>setMode("shop","店舗建設","空き地を選択。建設費200G。");
+document.getElementById("marketBtn").onclick=()=>setMode("market","市場建設","空き地を選択。建設費350G。");
+document.getElementById("factoryBtn").onclick=()=>setMode("factory","工場建設","空き地を選択。建設費500G。");
+document.getElementById("officeBtn").onclick=()=>setMode("office","オフィス建設","空き地を選択。建設費400G。");
+document.getElementById("upgradeBtn").onclick=()=>setMode("upgrade","店舗強化","強化する商業施設を選択。費用はレベル×200G。");
+document.getElementById("reportBtn").onclick=()=>setMode("report","経済レポート","商業施設を選択すると個別の売上状況を確認できます。");
+document.getElementById("openBtn").onclick=()=>{
+ const closed=data.commerce.businesses.filter(v=>!v.open);
+ if(!closed.length){say("営業可能な店舗はありません");return}
+ closed.forEach(v=>v.open=true);
+ say(closed.length+"施設の営業を開始しました");
+ draw();
+};
+function economyTick(){
+ let income=0,customers=0;
+ data.commerce.businesses.forEach(b=>{
+  if(!b.open)return;
+  const visitors=Math.floor(Math.random()*4)+1;
+  const sales=visitors*b.price*b.level;
+  b.customers+=visitors;
+  b.total+=sales;
+  income+=sales;
+  customers+=visitors;
+ });
+ data.commerce.income=income;
+ data.commerce.totalIncome+=income;
+ data.commerce.customers+=customers;
+ data.money+=income;
+ data.commerce.day++;
+ if(income>0)say("営業収入 "+income+"G。来客 "+customers+"人");
+ update();
+}
+document.getElementById("saveBtn").onclick=save;
+function save(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  localStorage.setItem(KEY,JSON.stringify({...old,...data,selected:null}));
+  say("都市データを保存しました");
+ }catch(e){say("保存に失敗しました")}
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  ["money","buildings","roads","stops","routes","buses","emergency","incidents"].forEach(k=>{
+   if(old[k]!==undefined)data[k]=old[k];
+  });
+  if(old.environment&&typeof old.environment==="object")data.environment={...data.environment,...old.environment};
+  if(old.commerce&&typeof old.commerce==="object")data.commerce={...data.commerce,...old.commerce};
+ }catch(e){say("既存データを読み込めませんでした")}
+}
+load();
+draw();
+setInterval(economyTick,10000);
+window.addEventListener("beforeunload",save);
+})();
+</script>
+</body>
+</html>
