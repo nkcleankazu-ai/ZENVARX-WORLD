@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V47 — City Security System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V47</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市防犯・警備管理システム</h3>
+<div id="message">警察署や防犯設備を整えて街の安全を守ろう。</div>
+<div class="buttons">
+<button onclick="setMode('police')">🚓 警察署 1000G</button>
+<button onclick="setMode('station')">👮 交番 400G</button>
+<button onclick="setMode('camera')">📹 防犯カメラ 150G</button>
+<button onclick="setMode('light')">💡 防犯灯 100G</button>
+<button onclick="setMode('guard')">🛡️ 警備会社 700G</button>
+<button onclick="setMode('patrol')">🚨 パトロール拠点 500G</button>
+<button onclick="patrol()">巡回パトロール</button>
+<button onclick="respondIncident()">事件に対応</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="installNetwork()">防犯網を整備</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">治安レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const TYPES={
+ police:{name:"警察署",icon:"🚓",cost:1000,security:15},
+ station:{name:"交番",icon:"👮",cost:400,security:7},
+ camera:{name:"防犯カメラ",icon:"📹",cost:150,security:3},
+ light:{name:"防犯灯",icon:"💡",cost:100,security:2},
+ guard:{name:"警備会社",icon:"🛡️",cost:700,security:10},
+ patrol:{name:"パトロール拠点",icon:"🚨",cost:500,security:8}
+};
+
+function defaultSecurity(){
+ return {
+  facilities:[],
+  level:1,
+  safety:65,
+  crime:20,
+  incidents:0,
+  resolved:0,
+  totalPatrols:0,
+  totalFunding:0,
+  network:false,
+  lastReport:"防犯活動はまだありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ security:defaultSecurity(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select",selected=null,logs=[],tiles=[];
+
+function n(v){
+ const x=Number(v);
+ return Number.isFinite(x)?Math.max(0,Math.floor(x)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalizeSecurity(source){
+ const s=merge(defaultSecurity(),source);
+ if(!Array.isArray(s.facilities))s.facilities=[];
+ s.facilities=s.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ s.facilities.forEach(v=>{
+  v.x=Number(v.x);v.y=Number(v.y);
+  v.level=Math.max(1,n(v.level));
+  v.condition=Math.min(100,n(v.condition===undefined?100:v.condition));
+ });
+ s.level=Math.max(1,n(s.level));
+ s.safety=Math.min(100,n(s.safety));
+ s.crime=Math.min(100,n(s.crime));
+ s.incidents=n(s.incidents);
+ s.resolved=n(s.resolved);
+ s.totalPatrols=n(s.totalPatrols);
+ s.totalFunding=n(s.totalFunding);
+ s.network=!!s.network;
+ return s;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.security=normalizeSecurity(old.security);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.security=data.security;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){
+ return data.security.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(facilityAt(x,y))return true;
+ if(has(data.buildings,x,y)||has(data.roads,x,y))return true;
+ if(has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(Array.isArray(data.industry.sites)&&has(data.industry.sites,x,y))return true;
+ if(data.education&&Array.isArray(data.education.facilities)&&data.education.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(data.healthcare&&Array.isArray(data.healthcare.facilities)&&data.healthcare.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const security=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const housingFacility=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=Array.isArray(data.industry.sites)?data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y):null;
+  const education=data.education&&Array.isArray(data.education.facilities)?data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y):null;
+  const medical=data.healthcare&&Array.isArray(data.healthcare.facilities)?data.healthcare.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y):null;
+  tile.className="tile";
+  tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(housingFacility)tile.textContent=housingFacility.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=({hospital:"🏥",clinic:"🩺",pharmacy:"💊",care:"🧑‍🦽",wellness:"💪"})[medical.type]||"🏥";
+  if(security)tile.textContent=TYPES[security.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "治安 "+n(data.security.safety)+"/100";
+}
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select")msg("防犯施設を選択してください。");
+ else msg(TYPES[next].name+"の設置場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const f=facilityAt(x,y);
+  if(f)showFacility(f);
+  else{msg("防犯施設はありません。");document.getElementById("details").textContent="座標："+x+","+y}
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには設置できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const f={id:"sec_"+Date.now()+"_"+Math.floor(Math.random()*10000),type,x,y,level:1,condition:100};
+ data.security.facilities.push(f);
+ mode="select";selected={x,y};
+ log(TYPES[type].name+"を設置しました。");
+ msg(TYPES[type].name+"を設置しました。");
+ save();render();showFacility(f);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML=
+  "<b>"+TYPES[f.type].name+"</b><br>"+
+  "位置："+f.x+","+f.y+"<br>"+
+  "レベル："+n(f.level)+"<br>"+
+  "設備状態："+n(f.condition)+"%<br>"+
+  "治安効果："+TYPES[f.type].security*n(f.level)+"<br>"+
+  "<button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.security.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=n(f.level)*350;
+ if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ f.level=n(f.level)+1;f.condition=100;
+ log(TYPES[f.type].name+"をレベル"+f.level+"に強化しました。");
+ save();render();showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に防犯施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);
+ if(!f){msg("選択した場所に防犯施設がありません。");return}
+ upgradeFacility(f.id);
+}
+function securityPower(){
+ let power=data.security.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].security*n(v.level)*(n(v.condition)/100);
+ },0);
+ if(data.security.network)power*=1.25;
+ return power;
+}
+function patrol(){
+ const s=data.security;
+ const cost=100;
+ if(n(data.coins)<cost){msg("パトロール費用100Gが必要です。");return}
+ if(!s.facilities.some(v=>v.type==="police"||v.type==="station"||v.type==="patrol")){
+  msg("警察署・交番・パトロール拠点が必要です。");return;
+ }
+ data.coins-=cost;
+ const gain=Math.max(1,Math.min(12,Math.floor(securityPower()/5)+2));
+ s.safety=Math.min(100,n(s.safety)+gain);
+ s.crime=Math.max(0,n(s.crime)-gain);
+ s.totalPatrols++;
+ log("巡回パトロール完了。治安+"+gain);
+ msg("街を巡回しました。治安+"+gain+"、犯罪率-"+gain);
+ save();render();showReport();
+}
+function respondIncident(){
+ const s=data.security;
+ if(s.incidents<=s.resolved){msg("現在、対応が必要な事件はありません。");return}
+ const cost=150;
+ if(n(data.coins)<cost){msg("事件対応費150Gが必要です。");return}
+ if(!s.facilities.some(v=>v.type==="police"||v.type==="station"||v.type==="guard")){
+  msg("警察署・交番・警備会社が必要です。");return;
+ }
+ data.coins-=cost;
+ s.resolved++;
+ s.crime=Math.max(0,n(s.crime)-5);
+ s.safety=Math.min(100,n(s.safety)+4);
+ log("事件に対応しました。");
+ msg("事件を解決しました。");
+ save();render();showReport();
+}
+function installNetwork(){
+ const s=data.security;
+ if(s.network){msg("防犯網はすでに整備されています。");return}
+ const cost=600;
+ if(n(data.coins)<cost){msg("防犯網の整備には600G必要です。");return}
+ if(s.facilities.length<3){msg("防犯施設を3つ以上設置してください。");return}
+ data.coins-=cost;
+ s.network=true;s.level++;
+ s.safety=Math.min(100,n(s.safety)+5);
+ log("地域防犯ネットワークを整備しました。");
+ msg("地域防犯ネットワークが完成しました。");
+ save();render();showReport();
+}
+function advanceDay(){
+ const s=data.security;
+ data.day=n(data.day)+1;
+ const upkeep=s.facilities.reduce((sum,v)=>sum+n(v.level)*6,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ s.facilities.forEach(v=>v.condition=Math.max(0,n(v.condition)-2));
+ const power=securityPower();
+ const risk=Math.max(0,Math.floor(8-power/10));
+ if(risk>0){
+  s.incidents++;
+  s.crime=Math.min(100,n(s.crime)+risk);
+  s.safety=Math.max(0,n(s.safety)-Math.ceil(risk/2));
+  log("事件発生。犯罪率+"+risk);
+  msg("事件が発生しました。警察施設で対応してください。");
+ }else{
+  s.safety=Math.min(100,n(s.safety)+1);
+  msg("DAY "+data.day+"。街の治安は安定しています。");
+ }
+ save();render();showReport();
+}
+function collectFunding(){
+ const amount=data.security.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].security*n(v.level)*10;
+ },0);
+ if(amount<=0){msg("防犯施設がありません。");return}
+ data.coins+=amount;
+ data.security.totalFunding+=amount;
+ log("防犯予算 "+amount+"Gを受け取りました。");
+ msg("防犯予算 "+amount+"Gを受け取りました。");
+ save();render();showReport();
+}
+function showReport(){
+ const s=data.security;
+ const counts={police:0,station:0,camera:0,light:0,guard:0,patrol:0};
+ s.facilities.forEach(v=>{if(counts[v.type]!==undefined)counts[v.type]++});
+ document.getElementById("details").innerHTML=
+  "<b>都市治安レポート</b><br>"+
+  "治安："+n(s.safety)+"/100<br>"+
+  "犯罪率："+n(s.crime)+"/100<br>"+
+  "警察署："+counts.police+"<br>"+
+  "交番："+counts.station+"<br>"+
+  "防犯カメラ："+counts.camera+"<br>"+
+  "防犯灯："+counts.light+"<br>"+
+  "警備会社："+counts.guard+"<br>"+
+  "巡回拠点："+counts.patrol+"<br>"+
+  "発生事件："+n(s.incidents)+"件<br>"+
+  "解決事件："+n(s.resolved)+"件<br>"+
+  "巡回回数："+n(s.totalPatrols)+"回<br>"+
+  "防犯予算累計："+n(s.totalFunding)+"G<br>"+
+  "防犯ネットワーク："+(s.network?"整備済み":"未整備");
+ msg("都市治安レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
