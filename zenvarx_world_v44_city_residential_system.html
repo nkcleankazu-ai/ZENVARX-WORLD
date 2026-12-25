@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V44 — Residential System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:#fff;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V44</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>住宅・都市居住管理</h3>
+<div id="message">住宅を建設して住民を増やし、街を発展させよう。</div>
+<div class="buttons">
+<button onclick="setMode('select')">選択</button>
+<button onclick="setMode('house')">🏠 一戸建て 300G</button>
+<button onclick="setMode('apartment')">🏢 マンション 900G</button>
+<button onclick="setMode('condo')">🏬 高級住宅 1200G</button>
+<button onclick="setMode('park')">🌳 住宅公園 250G</button>
+<button onclick="setMode('facility')">🏥 生活施設 700G</button>
+<button onclick="invite()">住民を募集</button>
+<button onclick="collectRent()">家賃を回収</button>
+<button onclick="upgradeHome()">住宅を強化</button>
+<button onclick="showResidents()">住民一覧</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">住宅レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ house:{name:"一戸建て",icon:"🏠",cost:300,capacity:2,rent:20},
+ apartment:{name:"マンション",icon:"🏢",cost:900,capacity:8,rent:65},
+ condo:{name:"高級住宅",icon:"🏬",cost:1200,capacity:4,rent:100},
+ park:{name:"住宅公園",icon:"🌳",cost:250,capacity:0,rent:0},
+ facility:{name:"生活施設",icon:"🏥",cost:700,capacity:0,rent:0}
+};
+
+function defaultHousing(){
+ return {
+  homes:[],
+  residents:[],
+  facilities:[],
+  happiness:60,
+  population:0,
+  totalRent:0,
+  level:1
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ housing:defaultHousing(),
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function n(v){
+ const value=Number(v);
+ return Number.isFinite(value)?Math.max(0,Math.floor(value)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalizeHousing(source){
+ const h=merge(defaultHousing(),source);
+ if(!Array.isArray(h.homes))h.homes=[];
+ if(!Array.isArray(h.residents))h.residents=[];
+ if(!Array.isArray(h.facilities))h.facilities=[];
+ h.homes=h.homes.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ h.residents=h.residents.filter(v=>v&&typeof v==="object");
+ h.facilities=h.facilities.filter(v=>v&&typeof v==="object");
+ h.happiness=Math.min(100,n(h.happiness));
+ h.population=h.residents.length;
+ h.totalRent=n(h.totalRent);
+ h.level=Math.max(1,n(h.level));
+ return h;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.housing=normalizeHousing(old.housing);
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.housing=data.housing;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function homeAt(x,y){
+ return data.housing.homes.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(homeAt(x,y))return true;
+ if(data.housing.facilities.some(v=>v.x===x&&v.y===y))return true;
+ if(has(data.buildings,x,y)||has(data.roads,x,y))return true;
+ if(has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(Array.isArray(data.industry.sites)&&has(data.industry.sites,x,y))return true;
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const home=homeAt(x,y);
+  const facility=data.housing.facilities.find(v=>v.x===x&&v.y===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=Array.isArray(data.industry.sites)?data.industry.sites.find(v=>v&&v.x===x&&v.y===y):null;
+  tile.className="tile";
+  tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(facility)tile.textContent="🏥";
+  if(home)tile.textContent=TYPES[home.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const h=data.housing;
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "人口 "+h.residents.length+"人 / 幸福度 "+n(h.happiness);
+}
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select")msg("住宅や施設を選択してください。");
+ else msg(TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const home=homeAt(x,y);
+  const facility=data.housing.facilities.find(v=>v.x===x&&v.y===y);
+  if(home)showHome(home);
+  else if(facility)showFacility(facility);
+  else{
+   msg("この場所に住宅・生活施設はありません。");
+   document.getElementById("details").textContent="座標："+x+","+y;
+  }
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ if(type==="park"||type==="facility"){
+  data.housing.facilities.push({
+   id:"housing_"+Date.now(),
+   type:type,
+   x:x,
+   y:y,
+   level:1
+  });
+ }else{
+  data.housing.homes.push({
+   id:"home_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+   type:type,
+   x:x,
+   y:y,
+   level:1,
+   residents:[]
+  });
+ }
+ mode="select";
+ selected={x,y};
+ log(TYPES[type].name+"を建設しました。");
+ msg(TYPES[type].name+"を建設しました。");
+ save();
+ render();
+ const home=homeAt(x,y);
+ if(home)showHome(home);
+ else showFacility(data.housing.facilities.find(v=>v.x===x&&v.y===y));
+}
+function showHome(home){
+ const type=TYPES[home.type];
+ const residents=data.housing.residents.filter(v=>v.homeId===home.id);
+ document.getElementById("details").innerHTML=
+  "<b>"+type.name+"</b><br>"+
+  "位置："+home.x+","+home.y+"<br>"+
+  "住宅レベル："+n(home.level)+"<br>"+
+  "居住者："+residents.length+"/"+type.capacity+"人<br>"+
+  "家賃："+type.rent*n(home.level)+"G / 人<br>"+
+  "<button onclick=\"upgradeHomeById('"+home.id+"')\">住宅を強化</button>";
+ msg(type.name+"を選択中です。");
+}
+function showFacility(facility){
+ document.getElementById("details").innerHTML=
+  "<b>"+TYPES[facility.type].name+"</b><br>"+
+  "位置："+facility.x+","+facility.y+"<br>"+
+  "レベル："+n(facility.level);
+ msg(TYPES[facility.type].name+"を選択中です。");
+}
+function invite(){
+ const h=data.housing;
+ const available=h.homes.find(home=>{
+  const capacity=TYPES[home.type].capacity;
+  const count=h.residents.filter(v=>v.homeId===home.id).length;
+  return count<capacity;
+ });
+ if(!available){msg("住民を受け入れられる空き住宅がありません。");return}
+ const cost=100;
+ if(n(data.coins)<cost){msg("住民募集費用100Gが必要です。");return}
+ data.coins-=cost;
+ const names=["ユウキ","サクラ","ハルト","ミオ","ソウタ","アオイ","レン","ユナ","カイト","ヒナ"];
+ const jobs=["会社員","職人","商店員","農家","学生","医療スタッフ"];
+ const resident={
+  id:"resident_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+  name:names[Math.floor(Math.random()*names.length)],
+  job:jobs[Math.floor(Math.random()*jobs.length)],
+  homeId:available.id,
+  happiness:60,
+  age:20+Math.floor(Math.random()*40)
+ };
+ h.residents.push(resident);
+ h.population=h.residents.length;
+ h.happiness=Math.min(100,h.happiness+1);
+ log(resident.name+"さんが街に移住しました。");
+ msg(resident.name+"さんが移住しました。");
+ save();
+ render();
+ showResidents();
+}
+function collectRent(){
+ const h=data.housing;
+ let total=0;
+ h.residents.forEach(resident=>{
+  const home=h.homes.find(v=>v.id===resident.homeId);
+  if(home)total+=TYPES[home.type].rent*n(home.level);
+ });
+ if(total<=0){msg("家賃収入はありません。");return}
+ data.coins=n(data.coins)+total;
+ h.totalRent=n(h.totalRent)+total;
+ log("住宅家賃を回収しました："+total+"G");
+ msg("家賃収入 "+total+"Gを獲得しました。");
+ save();
+ render();
+ showReport();
+}
+function upgradeHomeById(id){
+ const home=data.housing.homes.find(v=>v.id===id);
+ if(!home)return;
+ const cost=n(home.level)*400;
+ if(n(data.coins)<cost){msg("住宅強化費用が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ home.level=n(home.level)+1;
+ log(TYPES[home.type].name+"をレベル"+home.level+"に強化しました。");
+ msg("住宅を強化しました。");
+ save();
+ render();
+ showHome(home);
+}
+function upgradeHome(){
+ if(!selected){msg("先に住宅を選択してください。");return}
+ const home=homeAt(selected.x,selected.y);
+ if(!home){msg("住宅を選択してください。");return}
+ upgradeHomeById(home.id);
+}
+function showResidents(){
+ const h=data.housing;
+ if(h.residents.length===0){
+  document.getElementById("details").textContent="まだ住民はいません。住宅を建設して住民を募集してください。";
+  return;
+ }
+ const rows=h.residents.map(r=>{
+  const home=h.homes.find(v=>v.id===r.homeId);
+  return r.name+"（"+r.job+"・"+r.age+"歳）"+(home?" / "+TYPES[home.type].name:"");
+ });
+ document.getElementById("details").innerHTML=
+  "<b>住民一覧："+h.residents.length+"人</b><br>"+rows.join("<br>");
+ msg("街の住民一覧です。");
+}
+function advanceDay(){
+ const h=data.housing;
+ data.day=n(data.day)+1;
+ let upkeep=0;
+ h.facilities.forEach(v=>{upkeep+=n(v.level)*5});
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ h.residents.forEach(r=>{
+  r.happiness=Math.max(0,Math.min(100,n(r.happiness)+(Math.random()<0.6?1:-1)));
+ });
+ if(h.residents.length>0){
+  const average=h.residents.reduce((sum,r)=>sum+n(r.happiness),0)/h.residents.length;
+  h.happiness=Math.round(average);
+ }
+ log("1日経過。生活施設維持費 "+upkeep+"G");
+ msg("DAY "+data.day+"。住民の生活状況を更新しました。");
+ save();
+ render();
+ showReport();
+}
+function showReport(){
+ const h=data.housing;
+ const capacity=h.homes.reduce((sum,home)=>sum+TYPES[home.type].capacity,0);
+ const occupied=h.residents.length;
+ const empty=Math.max(0,capacity-occupied);
+ const houses={house:0,apartment:0,condo:0};
+ h.homes.forEach(home=>{if(houses[home.type]!==undefined)houses[home.type]++});
+ document.getElementById("details").innerHTML=
+  "<b>住宅都市レポート</b><br>"+
+  "人口："+occupied+"人<br>"+
+  "住宅収容人数："+capacity+"人<br>"+
+  "空き住宅枠："+empty+"人<br>"+
+  "一戸建て："+houses.house+"棟<br>"+
+  "マンション："+houses.apartment+"棟<br>"+
+  "高級住宅："+houses.condo+"棟<br>"+
+  "生活施設："+h.facilities.length+"か所<br>"+
+  "幸福度："+n(h.happiness)+"<br>"+
+  "累計家賃収入："+n(h.totalRent)+"G";
+ msg("住宅都市レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
