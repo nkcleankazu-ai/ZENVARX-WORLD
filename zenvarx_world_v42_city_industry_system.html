@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V42 — City Industry System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px;letter-spacing:1px}
+#stats{font-size:11px;color:#c4d5e8;text-align:right;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{border-radius:3px;background:#477b55;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 8px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:#fff;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+button.primary{background:#946d24;border-color:#d7ad4c}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V42</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市産業・生産管理</h3>
+<div id="message">工場や農場を建設して、都市の産業を発展させよう。</div>
+<div class="buttons">
+<button onclick="setMode('select')">選択</button>
+<button onclick="setMode('factory')">🏭 工場 500G</button>
+<button onclick="setMode('farm')">🌾 農場 250G</button>
+<button onclick="setMode('warehouse')">📦 倉庫 350G</button>
+<button onclick="setMode('power')">⚡ 発電所 600G</button>
+<button onclick="setMode('mine')">⛏️ 鉱山 450G</button>
+<button onclick="produce()">生産開始</button>
+<button onclick="sellGoods()">商品を販売</button>
+<button onclick="upgradeIndustry()">産業強化</button>
+<button onclick="buyMaterials()">資材購入</button>
+<button onclick="showReport()">産業レポート</button>
+<button onclick="advanceDay()">日付を進める</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const COST={
+ factory:500,
+ farm:250,
+ warehouse:350,
+ power:600,
+ mine:450
+};
+
+const ICON={
+ factory:"🏭",
+ farm:"🌾",
+ warehouse:"📦",
+ power:"⚡",
+ mine:"⛏️"
+};
+
+const NAMES={
+ factory:"工場",
+ farm:"農場",
+ warehouse:"倉庫",
+ power:"発電所",
+ mine:"鉱山"
+};
+
+function defaultIndustry(){
+ return {
+  sites:[],
+  materials:30,
+  goods:0,
+  food:0,
+  ore:0,
+  electricity:0,
+  level:1,
+  totalRevenue:0,
+  totalProduction:0,
+  lastReport:"まだ生産記録はありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ industry:defaultIndustry(),
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ commerce:{businesses:[]},
+ emergency:{},
+ recovery:{}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function num(v){
+ const n=Number(v);
+ return Number.isFinite(n)?Math.max(0,Math.floor(n)):0;
+}
+
+function say(message){
+ document.getElementById("message").textContent=message;
+}
+
+function log(message){
+ logs.unshift("DAY "+num(data.day)+"： "+message);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+
+function mergeObject(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+
+function normalizeIndustry(source){
+ const result=mergeObject(defaultIndustry(),source);
+ if(!Array.isArray(result.sites))result.sites=[];
+ result.sites=result.sites.filter(v=>
+  v&&typeof v==="object"&&
+  Number.isFinite(Number(v.x))&&
+  Number.isFinite(Number(v.y))&&
+  NAMES[v.type]
+ );
+ result.materials=num(result.materials);
+ result.goods=num(result.goods);
+ result.food=num(result.food);
+ result.ore=num(result.ore);
+ result.electricity=num(result.electricity);
+ result.level=Math.max(1,num(result.level));
+ result.totalRevenue=num(result.totalRevenue);
+ result.totalProduction=num(result.totalProduction);
+ return result;
+}
+
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return;
+
+  const old=JSON.parse(raw);
+  if(!old||typeof old!=="object")return;
+
+  data=Object.assign({},data,old);
+  data.coins=num(data.coins);
+  data.day=Math.max(1,num(data.day));
+  data.industry=normalizeIndustry(old.industry);
+
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+
+  data.environment=mergeObject(
+   {trees:[],parks:[]},
+   data.environment
+  );
+
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+
+  data.commerce=mergeObject({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+
+ }catch(e){
+  say("保存データの読み込みに失敗しました。");
+ }
+}
+
+function save(){
+ try{
+  let old={};
+  try{
+   const raw=localStorage.getItem(KEY);
+   if(raw){
+    const parsed=JSON.parse(raw);
+    if(parsed&&typeof parsed==="object")old=parsed;
+   }
+  }catch(e){}
+
+  const merged=Object.assign({},old,data);
+  merged.industry=data.industry;
+  localStorage.setItem(KEY,JSON.stringify(merged));
+  return true;
+ }catch(e){
+  say("保存できません。端末の空き容量を確認してください。");
+  return false;
+ }
+}
+
+function hasPosition(list,x,y){
+ return Array.isArray(list)&&list.some(v=>
+  v&&Number(v.x)===x&&Number(v.y)===y
+ );
+}
+
+function siteAt(x,y){
+ return data.industry.sites.find(v=>
+  v.x===x&&v.y===y
+ )||null;
+}
+
+function isOccupied(x,y){
+ if(siteAt(x,y))return true;
+ if(hasPosition(data.buildings,x,y))return true;
+ if(hasPosition(data.roads,x,y))return true;
+ if(hasPosition(data.environment.trees,x,y))return true;
+ if(hasPosition(data.environment.parks,x,y))return true;
+ return false;
+}
+
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tapTile(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ renderWorld();
+}
+
+function renderWorld(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x);
+  const y=Number(tile.dataset.y);
+
+  const site=siteAt(x,y);
+  const road=hasPosition(data.roads,x,y);
+  const building=data.buildings.find(v=>
+   v&&Number(v.x)===x&&Number(v.y)===y
+  );
+  const tree=hasPosition(data.environment.trees,x,y);
+  const park=hasPosition(data.environment.parks,x,y);
+
+  tile.className="tile";
+  tile.textContent="";
+
+  if((x===0||x===12)&&y%4===0){
+   tile.classList.add("water");
+  }
+
+  if(road){
+   tile.classList.add("road");
+   tile.textContent="━";
+  }
+
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(site)tile.textContent=ICON[site.type];
+
+  if(selected&&selected.x===x&&selected.y===y){
+   tile.classList.add("selected");
+  }
+ });
+
+ updateStats();
+}
+
+function updateStats(){
+ const i=data.industry;
+ document.getElementById("stats").innerHTML=
+  "所持金 "+num(data.coins)+"G<br>"+
+  "DAY "+num(data.day)+" / 産業Lv."+num(i.level);
+}
+
+function setMode(next){
+ mode=next;
+ selected=null;
+
+ if(next==="select"){
+  say("施設を選択すると詳細を確認できます。");
+ }else{
+  say(NAMES[next]+"の建設場所を選択してください。費用："+COST[next]+"G");
+ }
+
+ renderWorld();
+}
+
+function tapTile(x,y){
+ if(x<0||x>=SIZE||y<0||y>=SIZE)return;
+
+ if(mode==="select"){
+  selected={x,y};
+  const site=siteAt(x,y);
+
+  if(site){
+   showSite(site);
+  }else{
+   say("この場所には産業施設がありません。");
+   document.getElementById("details").textContent=
+    "座標："+x+","+y+" / 空き地";
+  }
+
+  renderWorld();
+  return;
+ }
+
+ if(!COST[mode])return;
+ buildIndustry(mode,x,y);
+}
+
+function buildIndustry(type,x,y){
+ if(!NAMES[type]){
+  say("施設の種類が正しくありません。");
+  return;
+ }
+
+ if(isOccupied(x,y)){
+  say("ここには建設できません。別の場所を選択してください。");
+  return;
+ }
+
+ if(num(data.coins)<COST[type]){
+  say("資金が足りません。");
+  return;
+ }
+
+ data.coins=num(data.coins)-COST[type];
+
+ const site={
+  id:"industry_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+  type:type,
+  x:x,
+  y:y,
+  level:1,
+  active:true,
+  production:0
+ };
+
+ data.industry.sites.push(site);
+ selected={x,y};
+ mode="select";
+
+ log(NAMES[type]+"を建設しました。");
+ say(NAMES[type]+"を建設しました。");
+
+ save();
+ renderWorld();
+ showSite(site);
+}
+
+function showSite(site){
+ document.getElementById("details").innerHTML=
+  "<b>"+NAMES[site.type]+"</b><br>"+
+  "位置："+site.x+","+site.y+"<br>"+
+  "施設レベル："+num(site.level)+"<br>"+
+  "稼働状態："+(site.active?"稼働中":"停止中")+"<br>"+
+  "累計生産："+num(site.production)+"<br>"+
+  "<button onclick=\"toggleSite('"+site.id+"')\">稼働・停止切替</button>";
+ say(NAMES[site.type]+"を選択中です。");
+}
+
+function toggleSite(id){
+ const site=data.industry.sites.find(v=>v.id===id);
+ if(!site)return;
+
+ site.active=!site.active;
+ say(NAMES[site.type]+"を"+(site.active?"稼働":"停止")+"しました。");
+ save();
+ renderWorld();
+ showSite(site);
+}
+
+function produce(){
+ const i=data.industry;
+ const active=i.sites.filter(v=>v.active);
+
+ if(active.length===0){
+  say("稼働中の産業施設がありません。");
+  return;
+ }
+
+ const level=Math.max(1,num(i.level));
+
+ const farms=active.filter(v=>v.type==="farm");
+ const mines=active.filter(v=>v.type==="mine");
+ const powers=active.filter(v=>v.type==="power");
+ const factories=active.filter(v=>v.type==="factory");
+
+ let food=0;
+ let ore=0;
+ let electricity=0;
+ let goods=0;
+ let usedMaterials=0;
+
+ farms.forEach(site=>{
+  const amount=Math.max(1,num(site.level))*level*5;
+  food+=amount;
+  site.production=num(site.production)+amount;
+ });
+
+ mines.forEach(site=>{
+  const amount=Math.max(1,num(site.level))*level*3;
+  ore+=amount;
+  site.production=num(site.production)+amount;
+ });
+
+ powers.forEach(site=>{
+  const amount=Math.max(1,num(site.level))*level*5;
+  electricity+=amount;
+  site.production=num(site.production)+amount;
+ });
+
+ let availableMaterials=num(i.materials);
+ let availableElectricity=num(i.electricity)+electricity;
+
+ factories.forEach(site=>{
+  const capacity=Math.max(1,num(site.level))*level*4;
+  const made=Math.min(
+   capacity,
+   availableMaterials,
+   Math.floor(availableElectricity/2)
+  );
+
+  if(made>0){
+   goods+=made;
+   usedMaterials+=made;
+   availableMaterials-=made;
+   availableElectricity-=made*2;
+   site.production=num(site.production)+made;
+  }
+ });
+
+ const total=food+ore+electricity+goods;
+
+ if(total===0){
+  say("生産できる資源がありません。資材・電力を確認してください。");
+  return;
+ }
+
+ i.food=num(i.food)+food;
+ i.ore=num(i.ore)+ore;
+ i.electricity=num(i.electricity)+electricity-usedMaterials*2;
+ i.materials=Math.max(0,num(i.materials)-usedMaterials);
+ i.goods=num(i.goods)+goods;
+
+ i.totalProduction=num(i.totalProduction)+total;
+
+ const report=
+  "食料 "+food+
+  " / 鉱石 "+ore+
+  " / 電力 "+electricity+
+  " / 商品 "+goods;
+
+ i.lastReport=report;
+
+ log("生産完了："+report);
+ say("生産完了！ "+report);
+
+ save();
+ renderWorld();
+ showIndustryDetails();
+}
+
+function sellGoods(){
+ const i=data.industry;
+
+ const goods=num(i.goods);
+ const food=num(i.food);
+ const ore=num(i.ore);
+
+ if(goods+food+ore===0){
+  say("販売できる商品・資源がありません。");
+  return;
+ }
+
+ const revenue=goods*30+food*12+ore*20;
+
+ i.goods=0;
+ i.food=0;
+ i.ore=0;
+
+ data.coins=num(data.coins)+revenue;
+ i.totalRevenue=num(i.totalRevenue)+revenue;
+
+ log("商品・資源を販売。売上 "+revenue+"G");
+ say("販売完了！ "+revenue+"Gを獲得しました。");
+
+ save();
+ renderWorld();
+ showIndustryDetails();
+}
+
+function upgradeIndustry(){
+ const i=data.industry;
+ const cost=num(i.level)*1000;
+
+ if(num(data.coins)<cost){
+  say("強化資金が足りません。必要："+cost+"G");
+  return;
+ }
+
+ data.coins=num(data.coins)-cost;
+ i.level=num(i.level)+1;
+
+ log("都市産業レベルが"+i.level+"に上昇しました。");
+ say("都市産業レベルが "+i.level+" になりました。");
+
+ save();
+ renderWorld();
+ showIndustryDetails();
+}
+
+function buyMaterials(){
+ const cost=200;
+
+ if(num(data.coins)<cost){
+  say("資金が足りません。");
+  return;
+ }
+
+ data.coins=num(data.coins)-cost;
+ data.industry.materials=num(data.industry.materials)+20;
+
+ log("工場用資材を20個購入しました。");
+ say("資材を20個購入しました。");
+
+ save();
+ renderWorld();
+ showIndustryDetails();
+}
+
+function advanceDay(){
+ const upkeep=data.industry.sites.reduce((sum,site)=>{
+  return sum+(site.active?num(site.level)*5:0);
+ },0);
+
+ data.day=num(data.day)+1;
+ data.coins=Math.max(0,num(data.coins)-upkeep);
+
+ log("1日経過。産業維持費 "+upkeep+"G");
+ say("DAY "+data.day+"。産業維持費 "+upkeep+"Gを支払いました。");
+
+ save();
+ renderWorld();
+ showIndustryDetails();
+}
+
+function showIndustryDetails(){
+ const i=data.industry;
+
+ document.getElementById("details").innerHTML=
+  "<b>産業資源</b><br>"+
+  "資材："+num(i.materials)+"<br>"+
+  "商品："+num(i.goods)+"<br>"+
+  "食料："+num(i.food)+"<br>"+
+  "鉱石："+num(i.ore)+"<br>"+
+  "電力："+num(i.electricity)+"<br>"+
+  "施設数："+i.sites.length;
+}
+
+function showReport(){
+ const i=data.industry;
+ const counts={
+  factory:0,
+  farm:0,
+  warehouse:0,
+  power:0,
+  mine:0
+ };
+
+ i.sites.forEach(site=>{
+  if(Object.prototype.hasOwnProperty.call(counts,site.type)){
+   counts[site.type]++;
+  }
+ });
+
+ document.getElementById("details").innerHTML=
+  "<b>都市産業レポート</b><br>"+
+  "産業レベル："+num(i.level)+"<br>"+
+  "工場："+counts.factory+"棟<br>"+
+  "農場："+counts.farm+"棟<br>"+
+  "倉庫："+counts.warehouse+"棟<br>"+
+  "発電所："+counts.power+"棟<br>"+
+  "鉱山："+counts.mine+"か所<br>"+
+  "累計生産："+num(i.totalProduction)+"<br>"+
+  "累計売上："+num(i.totalRevenue)+"G<br>"+
+  "資材："+num(i.materials)+"<br>"+
+  "商品在庫："+num(i.goods)+"<br>"+
+  "食料在庫："+num(i.food)+"<br>"+
+  "鉱石在庫："+num(i.ore)+"<br>"+
+  "電力："+num(i.electricity)+"<br><br>"+
+  i.lastReport;
+
+ say("都市産業の最新レポートです。");
+}
+
+function showInventory(){
+ showIndustryDetails();
+ say("現在の産業在庫です。");
+}
+
+load();
+createWorld();
+showIndustryDetails();
+</script>
+</body>
+</html>
