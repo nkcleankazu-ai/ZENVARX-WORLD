@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V49 — City Tourism System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V49</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市観光・レジャー開発システム</h3>
+<div id="message">観光施設を建設して街に観光客を呼び込もう。</div>
+<div class="buttons">
+<button onclick="setMode('hotel')">🏨 ホテル 1000G</button>
+<button onclick="setMode('park')">🎡 テーマパーク 1200G</button>
+<button onclick="setMode('museum')">🏛️ 博物館 700G</button>
+<button onclick="setMode('landmark')">🗼 展望タワー 900G</button>
+<button onclick="setMode('beach')">🏖️ レジャー施設 600G</button>
+<button onclick="setMode('restaurant')">🍽️ 観光レストラン 500G</button>
+<button onclick="attractTourists()">観光キャンペーン</button>
+<button onclick="openAttraction()">観光施設を営業</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="collectRevenue()">観光収益を回収</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">観光レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const TYPES={
+ hotel:{name:"ホテル",icon:"🏨",cost:1000,appeal:15,capacity:30,revenue:120},
+ park:{name:"テーマパーク",icon:"🎡",cost:1200,appeal:22,capacity:50,revenue:180},
+ museum:{name:"博物館",icon:"🏛️",cost:700,appeal:12,capacity:25,revenue:75},
+ landmark:{name:"展望タワー",icon:"🗼",cost:900,appeal:18,capacity:35,revenue:110},
+ beach:{name:"レジャー施設",icon:"🏖️",cost:600,appeal:13,capacity:30,revenue:90},
+ restaurant:{name:"観光レストラン",icon:"🍽️",cost:500,appeal:10,capacity:20,revenue:100}
+};
+function defaults(){
+ return {facilities:[],tourists:0,reputation:50,appeal:0,totalVisitors:0,totalRevenue:0,campaigns:0,level:1,lastReport:"観光実績はまだありません。"};
+}
+let data={
+ coins:1000,day:1,tourism:defaults(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],roads:[],environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+let mode="select",selected=null,logs=[],tiles=[];
+function n(v){const x=Number(v);return Number.isFinite(x)?Math.max(0,Math.floor(x)):0}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){logs.unshift("DAY "+n(data.day)+"："+v);logs=logs.slice(0,5);document.getElementById("log").innerHTML=logs.join("<br>")}
+function merge(base,source){if(!source||typeof source!=="object"||Array.isArray(source))return base;return Object.assign({},base,source)}
+function normalize(source){
+ const t=merge(defaults(),source);
+ if(!Array.isArray(t.facilities))t.facilities=[];
+ t.facilities=t.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ t.facilities.forEach(v=>{v.x=Number(v.x);v.y=Number(v.y);v.level=Math.max(1,n(v.level));v.condition=Math.min(100,n(v.condition===undefined?100:v.condition));v.open=!!v.open});
+ t.tourists=n(t.tourists);t.reputation=Math.min(100,n(t.reputation));t.appeal=n(t.appeal);
+ t.totalVisitors=n(t.totalVisitors);t.totalRevenue=n(t.totalRevenue);t.campaigns=n(t.campaigns);t.level=Math.max(1,n(t.level));
+ return t;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);data.coins=n(data.coins);data.day=Math.max(1,n(data.day));
+  data.tourism=normalize(old.tourism);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);next.tourism=data.tourism;
+  localStorage.setItem(KEY,JSON.stringify(next));return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){return data.tourism.facilities.find(v=>v.x===x&&v.y===y)||null}
+function has(list,x,y){return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y)}
+function occupied(x,y){
+ if(facilityAt(x,y)||has(data.buildings,x,y)||has(data.roads,x,y)||has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y)||data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(has(data.industry.sites,x,y))return true;
+ for(const key of ["education","healthcare","security","disaster"]){const a=data[key]&&data[key].facilities;if(Array.isArray(a)&&has(a,x,y))return true}
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");world.innerHTML="";tiles=[];
+ for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
+  const tile=document.createElement("div");tile.className="tile";tile.dataset.x=String(x);tile.dataset.y=String(y);tile.addEventListener("click",()=>tap(x,y));world.appendChild(tile);tiles.push(tile);
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y),f=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const hf=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y),tree=has(data.environment.trees,x,y),park=has(data.environment.parks,x,y);
+  const industry=data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const education=data.education&&data.education.facilities&&data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const medical=data.healthcare&&data.healthcare.facilities&&data.healthcare.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const security=data.security&&data.security.facilities&&data.security.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  tile.className="tile";tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(hf)tile.textContent=hf.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=({hospital:"🏥",clinic:"🩺",pharmacy:"💊",care:"🧑‍🦽",wellness:"💪"})[medical.type]||"🏥";
+  if(security)tile.textContent=({police:"🚓",station:"👮",camera:"📹",light:"💡",guard:"🛡️",patrol:"🚨"})[security.type]||"🚓";
+  if(f)tile.textContent=TYPES[f.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const t=data.tourism;
+ document.getElementById("stats").innerHTML="所持金 "+n(data.coins)+"G<br>観光客 "+n(t.tourists)+"人";
+}
+function setMode(next){mode=next;selected=null;msg(next==="select"?"観光施設を選択してください。":TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");render()}
+function tap(x,y){
+ if(mode==="select"){selected={x,y};const f=facilityAt(x,y);if(f)showFacility(f);else{msg("観光施設はありません。");document.getElementById("details").textContent="座標："+x+","+y}render();return}
+ if(TYPES[mode])build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const f={id:"tour_"+Date.now()+"_"+Math.floor(Math.random()*10000),type,x,y,level:1,condition:100,open:false};
+ data.tourism.facilities.push(f);mode="select";selected={x,y};
+ log(TYPES[type].name+"を建設しました。");msg(TYPES[type].name+"を建設しました。");save();render();showFacility(f);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML="<b>"+TYPES[f.type].name+"</b><br>位置："+f.x+","+f.y+"<br>レベル："+n(f.level)+"<br>状態："+n(f.condition)+"%<br>集客力："+TYPES[f.type].appeal*n(f.level)+"<br>営業："+(f.open?"営業中":"休業中")+"<br><button onclick=\"toggleFacility('"+f.id+"')\">営業状態を切替</button><button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function toggleFacility(id){
+ const f=data.tourism.facilities.find(v=>v.id===id);if(!f)return;
+ f.open=!f.open;log(TYPES[f.type].name+(f.open?"の営業を開始しました。":"を休業しました。"));save();render();showFacility(f);
+}
+function upgradeFacility(id){
+ const f=data.tourism.facilities.find(v=>v.id===id);if(!f)return;
+ const cost=n(f.level)*400;if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;f.level++;f.condition=100;log(TYPES[f.type].name+"を強化しました。");save();render();showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に観光施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);if(!f){msg("選択場所に観光施設がありません。");return}upgradeFacility(f.id);
+}
+function attractTourists(){
+ const t=data.tourism;const open=t.facilities.filter(v=>v.open);
+ if(!open.length){msg("先に観光施設を営業してください。");return}
+ const cost=150;if(n(data.coins)<cost){msg("キャンペーン費用150Gが必要です。");return}
+ data.coins-=cost;
+ const appeal=open.reduce((sum,v)=>sum+TYPES[v.type].appeal*n(v.level),0);
+ const gain=Math.max(5,Math.floor(appeal/2)+Math.floor(t.reputation/10));
+ t.tourists+=gain;t.reputation=Math.min(100,t.reputation+2);t.campaigns++;
+ log("観光キャンペーンで観光客"+gain+"人を獲得。");msg("観光客が"+gain+"人増えました。");save();render();showReport();
+}
+function openAttraction(){
+ const f=data.tourism.facilities.find(v=>!v.open);
+ if(!f){msg("休業中の観光施設はありません。");return}
+ toggleFacility(f.id);
+}
+function collectRevenue(){
+ const t=data.tourism;
+ const open=t.facilities.filter(v=>v.open);
+ if(!open.length){msg("営業中の観光施設がありません。");return}
+ const visitors=Math.min(t.tourists,open.reduce((sum,v)=>sum+TYPES[v.type].capacity*n(v.level),0));
+ if(visitors<=0){msg("観光客がいません。観光キャンペーンを実施してください。");return}
+ const revenue=open.reduce((sum,v)=>sum+TYPES[v.type].revenue*n(v.level),0);
+ const earned=Math.floor(revenue*visitors/Math.max(1,open.reduce((sum,v)=>sum+TYPES[v.type].capacity*n(v.level),0)));
+ data.coins+=earned;t.tourists-=visitors;t.totalVisitors+=visitors;t.totalRevenue+=earned;
+ log(visitors+"人が観光。収益"+earned+"G。");msg(visitors+"人を受け入れ、"+earned+"Gを獲得しました。");save();render();showReport();
+}
+function advanceDay(){
+ data.day++;const t=data.tourism;
+ const upkeep=t.facilities.reduce((sum,v)=>sum+n(v.level)*5,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ t.facilities.forEach(v=>v.condition=Math.max(0,n(v.condition)-1));
+ const open=t.facilities.filter(v=>v.open&&v.condition>0);
+ if(open.length){const gain=Math.floor(open.reduce((sum,v)=>sum+TYPES[v.type].appeal*n(v.level),0)/5);t.tourists+=gain}
+ if(t.tourists>0&&open.length===0)t.tourists=Math.max(0,t.tourists-2);
+ msg("DAY "+data.day+"。観光施設維持費 "+upkeep+"Gを支払いました。");
+ log("1日経過。観光客 "+t.tourists+"人。");save();render();showReport();
+}
+function showReport(){
+ const t=data.tourism,counts={hotel:0,park:0,museum:0,landmark:0,beach:0,restaurant:0};
+ t.facilities.forEach(v=>{if(counts[v.type]!==undefined)counts[v.type]++});
+ document.getElementById("details").innerHTML="<b>都市観光レポート</b><br>観光客："+n(t.tourists)+"人<br>観光評判："+n(t.reputation)+"/100<br>観光魅力度："+t.facilities.reduce((s,v)=>s+TYPES[v.type].appeal*n(v.level),0)+"<br>ホテル："+counts.hotel+"<br>テーマパーク："+counts.park+"<br>博物館："+counts.museum+"<br>展望タワー："+counts.landmark+"<br>レジャー施設："+counts.beach+"<br>観光レストラン："+counts.restaurant+"<br>累計来場者："+n(t.totalVisitors)+"人<br>累計観光収益："+n(t.totalRevenue)+"G<br>キャンペーン："+n(t.campaigns)+"回";
+ msg("都市観光レポートを表示しました。");
+}
+load();createWorld();showReport();
+</script>
+</body>
+</html>
