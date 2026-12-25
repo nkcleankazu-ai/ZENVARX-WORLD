@@ -1,0 +1,270 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V37 — City Transport System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eef5ff;font-family:system-ui,-apple-system,sans-serif;overflow:hidden}
+header{height:52px;background:#17283c;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid #344a60}
+header b{font-size:15px;letter-spacing:1px}
+#stats{font-size:11px;color:#c8d9e9;text-align:right}
+main{height:calc(100dvh - 52px);display:flex;flex-direction:column}
+#world{flex:1;position:relative;overflow:auto;background:#477c55;padding:12px}
+#map{position:relative;width:780px;height:780px;margin:auto;background:#598b5c;border:4px solid #304c3b;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px}
+.tile{position:relative;background:#6a9b65;border:1px solid #79a871;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;user-select:none}
+.tile.road{background:#454d56;border-color:#69727d}
+.tile.stop{background:#3d6570}
+.tile.building{background:#927d60}
+.tile.selected{outline:3px solid #ffe36c;z-index:3}
+.tile .small{position:absolute;bottom:1px;right:2px;font-size:8px;color:#fff}
+#notice{position:absolute;top:10px;left:10px;right:10px;background:#142438dd;padding:8px 10px;border-radius:8px;font-size:12px;pointer-events:none}
+#panel{background:#17283c;border-top:1px solid #3b526a;padding:9px;max-height:42%;overflow:auto}
+#panel h3{font-size:13px;margin:0 0 8px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{border:1px solid #526b83;background:#263e56;color:#fff;border-radius:7px;padding:10px 4px;font-size:11px;min-height:39px}
+button.active{background:#a97824;border-color:#ffd36a}
+button:disabled{opacity:.35}
+#info{font-size:11px;color:#c5d5e5;margin-top:8px;line-height:1.5}
+#routeList{font-size:11px;color:#d7e7f6;margin-top:7px}
+@media(min-width:700px){#panel{max-height:240px}.buttons{grid-template-columns:repeat(8,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD V37</b>
+<div id="stats">所持金 0G<br>乗客 0人</div>
+</header>
+<main>
+<div id="world">
+<div id="map"></div>
+<div id="notice">交通都市開発：道路・バス停・路線を整備しよう</div>
+</div>
+<section id="panel">
+<h3>都市交通管理</h3>
+<div class="buttons">
+<button id="roadBtn" class="active">道路を建設</button>
+<button id="stopBtn">バス停設置</button>
+<button id="removeBtn">撤去</button>
+<button id="routeBtn">路線登録</button>
+<button id="busBtn">バス購入</button>
+<button id="runBtn">運行開始</button>
+<button id="taxBtn">運賃設定</button>
+<button id="saveBtn">保存</button>
+</div>
+<div id="info">道路建設：1マス50G。バス停：1か所100G。バス購入：500G。</div>
+<div id="routeList"></div>
+</section>
+</main>
+<script>
+(()=>{
+"use strict";
+const SIZE=13;
+const KEY="zenvarx-continent-v2";
+const map=document.getElementById("map");
+const stats=document.getElementById("stats");
+const info=document.getElementById("info");
+const notice=document.getElementById("notice");
+const routeList=document.getElementById("routeList");
+let data={
+money:1000,roads:[],stops:[],routes:[],buses:[],
+buildings:[],passengers:0,totalPassengers:0,
+fare:20,day:1,mode:"road",selected:null,running:false
+};
+let cells=[];
+let timer=null;
+function key(x,y){return x+","+y}
+function say(t){notice.textContent=t}
+function msg(t){info.textContent=t}
+function money(n){return Math.max(0,Math.floor(n))}
+function has(list,x,y){return list.some(v=>v.x===x&&v.y===y)}
+function road(x,y){return has(data.roads,x,y)}
+function stop(x,y){return has(data.stops,x,y)}
+function routeAt(x,y){return data.routes.some(r=>r.stops.some(s=>s.x===x&&s.y===y))}
+function cellIcon(x,y){
+ if(stop(x,y))return "🚏";
+ if(road(x,y))return "🛣️";
+ const b=data.buildings.find(v=>v.x===x&&v.y===y);
+ if(b)return b.icon||"🏠";
+ return "";
+}
+function draw(){
+ map.innerHTML="";
+ cells=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const el=document.createElement("div");
+   el.className="tile";
+   if(road(x,y))el.classList.add("road");
+   if(stop(x,y))el.classList.add("stop");
+   if(data.buildings.some(v=>v.x===x&&v.y===y))el.classList.add("building");
+   if(data.selected&&data.selected.x===x&&data.selected.y===y)el.classList.add("selected");
+   el.textContent=cellIcon(x,y);
+   if(data.routes.some(r=>r.stops.some(s=>s.x===x&&s.y===y))){
+    const tag=document.createElement("span");
+    tag.className="small";tag.textContent="路線";
+    el.appendChild(tag);
+   }
+   el.addEventListener("click",()=>tap(x,y));
+   map.appendChild(el);cells.push(el);
+  }
+ }
+ update();
+}
+function update(){
+ stats.innerHTML="所持金 "+data.money+"G<br>乗客 "+data.totalPassengers+"人";
+ routeList.textContent="道路 "+data.roads.length+"マス｜バス停 "+data.stops.length+"か所｜路線 "+data.routes.length+"本｜バス "+data.buses.length+"台｜運賃 "+data.fare+"G";
+}
+function valid(x,y){return x>=0&&x<SIZE&&y>=0&&y<SIZE}
+function tap(x,y){
+ data.selected={x,y};
+ if(data.mode==="road"){
+  if(road(x,y)){say("ここには道路があります");draw();return}
+  if(data.money<50){say("資金が不足しています");return}
+  data.money-=50;data.roads.push({x,y});say("道路を建設しました");
+ }else if(data.mode==="stop"){
+  if(!road(x,y)){say("先に道路を建設してください");draw();return}
+  if(stop(x,y)){say("ここにはバス停があります");draw();return}
+  if(data.money<100){say("資金が不足しています");return}
+  data.money-=100;data.stops.push({x,y});say("バス停を設置しました");
+ }else if(data.mode==="remove"){
+  if(stop(x,y)){
+   data.stops=data.stops.filter(s=>s.x!==x||s.y!==y);
+   data.routes.forEach(r=>r.stops=r.stops.filter(s=>s.x!==x||s.y!==y));
+   data.routes=data.routes.filter(r=>r.stops.length>=2);
+   say("バス停を撤去しました");
+  }else if(road(x,y)){
+   if(stop(x,y)){say("先にバス停を撤去してください")}
+   else{data.roads=data.roads.filter(r=>r.x!==x||r.y!==y);say("道路を撤去しました")}
+  }else{say("撤去できる施設がありません")}
+ }else if(data.mode==="route"){
+  if(!stop(x,y)){say("路線に登録するバス停を選んでください");draw();return}
+  let route=data.routes.find(r=>r.editing);
+  if(!route){
+   route={id:Date.now(),stops:[],editing:true};
+   data.routes.push(route);
+  }
+  if(route.stops.some(s=>s.x===x&&s.y===y)){say("同じバス停は登録済みです");draw();return}
+  route.stops.push({x,y});
+  say("路線にバス停を追加しました。2か所以上で路線登録できます");
+ }
+ draw();
+}
+function mode(m){
+ data.mode=m;
+ data.routes.forEach(r=>delete r.editing);
+ ["roadBtn","stopBtn","removeBtn","routeBtn"].forEach(id=>document.getElementById(id).classList.remove("active"));
+ const ids={road:"roadBtn",stop:"stopBtn",remove:"removeBtn",route:"routeBtn"};
+ document.getElementById(ids[m]).classList.add("active");
+ const descriptions={
+ road:"道路を建設：1マス50G。道路をつなげて交通網を作ろう。",
+ stop:"バス停設置：道路の上に設置。1か所100G。",
+ remove:"撤去：道路またはバス停を選択。",
+ route:"バス停を順番に選択して路線を作成。2か所以上で登録可能。"
+ };
+ msg(descriptions[m]);say("操作モード："+descriptions[m]);
+}
+document.getElementById("roadBtn").onclick=()=>mode("road");
+document.getElementById("stopBtn").onclick=()=>mode("stop");
+document.getElementById("removeBtn").onclick=()=>mode("remove");
+document.getElementById("routeBtn").onclick=()=>{
+ mode("route");
+ msg("バス停を順番にタップ。2か所以上選択したら「路線登録」をもう一度押してください。");
+};
+document.getElementById("busBtn").onclick=()=>{
+ if(data.money<500){say("バス購入には500G必要です");return}
+ if(!data.routes.some(r=>r.stops.length>=2&&!r.editing)){say("先にバス路線を登録してください");return}
+ data.money-=500;
+ data.buses.push({id:Date.now(),routeIndex:0,position:0,active:false});
+ say("バスを購入しました。運行開始を押してください");draw();
+};
+document.getElementById("runBtn").onclick=()=>{
+ const route=data.routes.find(r=>r.stops.length>=2);
+ if(!route){say("2か所以上のバス停がある路線を作成してください");return}
+ if(!data.buses.length){say("先にバスを購入してください");return}
+ data.running=!data.running;
+ data.buses.forEach(b=>b.active=data.running);
+ document.getElementById("runBtn").textContent=data.running?"運行停止":"運行開始";
+ say(data.running?"バスの運行を開始しました":"バスの運行を停止しました");
+};
+document.getElementById("taxBtn").onclick=()=>{
+ const next=prompt("乗車運賃を入力してください（10〜100G）",String(data.fare));
+ if(next===null)return;
+ const n=Number(next);
+ if(!Number.isFinite(n)||n<10||n>100){say("10〜100Gで入力してください");return}
+ data.fare=Math.floor(n);say("運賃を"+data.fare+"Gに設定しました");draw();
+};
+function finishRoute(){
+ const r=data.routes.find(v=>v.editing);
+ if(!r){say("登録中の路線がありません");return}
+ if(r.stops.length<2){say("路線には2か所以上のバス停が必要です");return}
+ delete r.editing;
+ say("バス路線を登録しました");
+ draw();
+}
+document.getElementById("routeBtn").addEventListener("contextmenu",e=>e.preventDefault());
+document.getElementById("routeBtn").addEventListener("dblclick",finishRoute);
+document.getElementById("routeBtn").addEventListener("touchstart",()=>{
+ if(data.mode==="route"&&data.routes.some(r=>r.editing&&r.stops.length>=2)){
+  window.clearTimeout(window.__routeHold);
+  window.__routeHold=window.setTimeout(finishRoute,900);
+ }
+},{passive:true});
+document.getElementById("routeBtn").addEventListener("touchend",()=>window.clearTimeout(window.__routeHold),{passive:true});
+document.getElementById("routeBtn").addEventListener("click",()=>{
+ if(data.mode==="route"&&data.routes.some(r=>r.editing&&r.stops.length>=2)){
+  msg("路線登録：このボタンを長押しして確定してください");
+ }
+});
+function tick(){
+ if(!data.running)return;
+ data.buses.forEach(bus=>{
+  if(!bus.active)return;
+  const route=data.routes[bus.routeIndex%data.routes.length];
+  if(!route||route.stops.length<2)return;
+  bus.position=(bus.position+1)%route.stops.length;
+  const passengers=Math.floor(Math.random()*4)+1;
+  data.passengers=passengers;
+  data.totalPassengers+=passengers;
+  data.money+=passengers*data.fare;
+ });
+ data.day++;
+ draw();
+}
+document.getElementById("saveBtn").onclick=save;
+function save(){
+ try{
+  const copy={...data,selected:null};
+  localStorage.setItem(KEY,JSON.stringify(copy));
+  say("都市交通データを保存しました");
+ }catch(e){say("保存に失敗しました。端末の空き容量を確認してください")}
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return;
+  const d=JSON.parse(raw);
+  if(!d||typeof d!=="object")return;
+  if(Array.isArray(d.roads))data.roads=d.roads;
+  if(Array.isArray(d.stops))data.stops=d.stops;
+  if(Array.isArray(d.routes))data.routes=d.routes;
+  if(Array.isArray(d.buses))data.buses=d.buses;
+  ["money","passengers","totalPassengers","fare","day"].forEach(k=>{
+   if(Number.isFinite(Number(d[k])))data[k]=Number(d[k]);
+  });
+  if(Array.isArray(d.buildings))data.buildings=d.buildings;
+  data.running=false;
+  data.buses.forEach(b=>b.active=false);
+ }catch(e){say("保存データを読み込めませんでした")}
+}
+load();
+draw();
+setInterval(tick,2500);
+window.addEventListener("beforeunload",save);
+})();
+</script>
+</body>
+</html>
