@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V25 — Vehicle System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:white;font-family:system-ui,sans-serif}
+canvas{display:block}
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
+.panel{background:#101b2add;border:1px solid #d6bd78;border-radius:10px;padding:9px 12px;font-size:12px}
+#tools{position:fixed;top:65px;right:10px;width:145px;display:grid;gap:6px}
+button{background:#24384b;color:white;border:1px solid #c8ad68;border-radius:9px;padding:10px;font-weight:700;font-size:12px}
+#bottom{position:fixed;bottom:14px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#bottom>*{pointer-events:auto}
+#stick{width:112px;height:112px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;position:relative;touch-action:none}
+#knob{position:absolute;width:42px;height:42px;left:33px;top:33px;border-radius:50%;background:#d6bd78}
+#actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:end}
+#actions button{min-width:65px;height:48px}
+#message{position:fixed;bottom:140px;left:50%;transform:translateX(-50%);background:#101b2add;padding:9px 15px;border-radius:9px;font-size:12px;display:none;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div class="panel">ZENVARX WORLD <b>V25</b><br><span id="stats">土地 0｜建物 0｜道路 0</span></div>
+ <div class="panel">🪙 <span id="coins">1000</span><br>車両：<span id="vehicleStatus">徒歩</span></div>
+</div>
+
+<div id="tools">
+ <button id="land">▣ 土地を取得</button>
+ <button data-build="home">🏠 家を建てる</button>
+ <button data-build="shop">🏪 店を建てる</button>
+ <button data-build="workshop">🔨 工房を建てる</button>
+ <button data-build="park">🌳 公園を作る</button>
+ <button id="roadMode">🛣 道路設置</button>
+ <button id="vehicleBuy">🚗 車を購入（300）</button>
+ <button id="vehicleEnter">🚘 乗る／降りる</button>
+ <button id="vehicleColor">🎨 車体カラー変更</button>
+ <button id="vehicleReset">車両位置リセット</button>
+ <button id="cancel">キャンセル</button>
+</div>
+
+<div id="bottom">
+ <div id="stick"><div id="knob"></div></div>
+ <div id="actions">
+  <button id="jump">ジャンプ</button>
+  <button id="confirm">決定</button>
+  <button id="horn">クラクション</button>
+ </div>
+</div>
+<div id="message"></div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8bb7d3);
+scene.fog=new THREE.Fog(0x8bb7d3,100,350);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,600);
+camera.position.set(0,18,28);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xcde8ff,0x52613e,2));
+const sun=new THREE.DirectionalLight(0xffedc5,2.2);
+sun.position.set(-60,100,50);
+sun.castShadow=true;
+scene.add(sun);
+
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(500,500),
+ new THREE.MeshStandardMaterial({color:0x507c48,roughness:1})
+);
+ground.rotation.x=-Math.PI/2;
+ground.receiveShadow=true;
+scene.add(ground);
+
+const grid=new THREE.GridHelper(500,100,0x8eaa72,0x789765);
+grid.position.y=.025;
+scene.add(grid);
+
+const player=new THREE.Group();
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.48,.9,4,8),
+ new THREE.MeshStandardMaterial({color:0x243e63})
+);
+body.position.y=1;
+player.add(body);
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(.34,16,12),
+ new THREE.MeshStandardMaterial({color:0xe8bd94})
+);
+head.position.y=1.85;
+player.add(head);
+scene.add(player);
+player.position.set(0,0,8);
+
+const buildings=[];
+const roads=[];
+const claimed=[];
+let coins=1000;
+let wood=100,stone=100;
+let mode='normal',buildType=null;
+let moveX=0,moveZ=0,jumpVelocity=0;
+let rotation=0,lastTime=performance.now();
+let vehicle=null,vehicleOwned=false,driving=false;
+let vehicleSpeed=0,vehicleColorIndex=0;
+const vehicleColors=[0xc83232,0x2467a5,0xe5e5e5,0x20252b,0xd5a52e];
+
+function toast(message){
+ const el=document.getElementById('message');
+ el.textContent=message;
+ el.style.display='block';
+ clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>el.style.display='none',1800);
+}
+
+function parcelKey(x,z){
+ return Math.floor((x+20)/40)+','+Math.floor((z+20)/40);
+}
+function parcelCenter(key){
+ const [a,b]=key.split(',').map(Number);
+ return {x:a*40,z:b*40};
+}
+function isClaimed(x,z){return claimed.includes(parcelKey(x,z))}
+
+function updateStats(){
+ document.getElementById('stats').textContent=
+ `土地 ${claimed.length}｜建物 ${buildings.length}｜道路 ${roads.length}`;
+ document.getElementById('coins').textContent=coins;
+ document.getElementById('vehicleStatus').textContent=
+ driving?'運転中':vehicleOwned?'所有':'徒歩';
+}
+
+function drawParcel(key){
+ const p=parcelCenter(key);
+ const edges=new THREE.EdgesGeometry(new THREE.PlaneGeometry(40,40));
+ const line=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xe8c96f}));
+ line.rotation.x=-Math.PI/2;
+ line.position.set(p.x,.08,p.z);
+ scene.add(line);
+}
+
+function claimLand(){
+ const key=parcelKey(player.position.x,player.position.z);
+ if(claimed.includes(key)){toast('取得済みの土地です');return}
+ if(coins<100){toast('コイン不足');return}
+ coins-=100;claimed.push(key);drawParcel(key);
+ updateStats();save();toast('土地を取得しました');
+}
+
+function makeBuilding(data){
+ const kind=data.kind,s=data.scale||1;
+ const h=kind==='home'?5:kind==='park'?.3:4;
+ const group=new THREE.Group();
+ const base=new THREE.Mesh(
+  new THREE.BoxGeometry(7*s,h*s,7*s),
+  new THREE.MeshStandardMaterial({color:data.color||'#d8c49a'})
+ );
+ base.position.y=h*s/2;base.castShadow=true;group.add(base);
+ if(['home','shop','workshop'].includes(kind)){
+  const roof=new THREE.Mesh(
+   new THREE.ConeGeometry(5.2*s,2.5*s,4),
+   new THREE.MeshStandardMaterial({color:0x654a3b})
+  );
+  roof.position.y=(h+1.3)*s;roof.rotation.y=Math.PI/4;group.add(roof);
+ }
+ if(kind==='park'){
+  for(let i=0;i<4;i++){
+   const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.2,.3,2,8),new THREE.MeshStandardMaterial({color:0x68452b}));
+   trunk.position.set(i%2?3:-3,1,i<2?3:-3);group.add(trunk);
+   const leaves=new THREE.Mesh(new THREE.SphereGeometry(1.5,10,8),new THREE.MeshStandardMaterial({color:0x2d713b}));
+   leaves.position.set(trunk.position.x,3,trunk.position.z);group.add(leaves);
+  }
+ }
+ group.position.set(data.x,0,data.z);
+ group.rotation.y=data.rotation||0;
+ scene.add(group);
+ buildings.push({...data,group});
+}
+
+function makeRoad(data){
+ const group=new THREE.Group();
+ const surface=new THREE.Mesh(
+  new THREE.BoxGeometry(4,.12,12),
+  new THREE.MeshStandardMaterial({color:0x30363c})
+ );
+ surface.position.y=.08;group.add(surface);
+ const stripe=new THREE.Mesh(
+  new THREE.BoxGeometry(.15,.03,9),
+  new THREE.MeshBasicMaterial({color:0xf4d66f})
+ );
+ stripe.position.y=.16;group.add(stripe);
+ group.position.set(data.x,0,data.z);
+ group.rotation.y=data.rotation||0;
+ scene.add(group);roads.push({...data,group});
+}
+
+function createVehicle(data={}){
+ if(vehicle)scene.remove(vehicle);
+ vehicle=new THREE.Group();
+ const paint=new THREE.MeshStandardMaterial({
+  color:data.color||vehicleColors[vehicleColorIndex],
+  metalness:.35,roughness:.4
+ });
+ const bodyMesh=new THREE.Mesh(new THREE.BoxGeometry(2.2,.7,4),paint);
+ bodyMesh.position.y=.9;bodyMesh.castShadow=true;vehicle.add(bodyMesh);
+ const cabin=new THREE.Mesh(
+  new THREE.BoxGeometry(1.65,.85,2),
+  new THREE.MeshStandardMaterial({color:0x263c50,metalness:.25,roughness:.2})
+ );
+ cabin.position.set(0,1.65,-.15);vehicle.add(cabin);
+ const wheelMat=new THREE.MeshStandardMaterial({color:0x151515});
+ const wheels=[];
+ for(const x of [-1.12,1.12]){
+  for(const z of [-1.3,1.3]){
+   const wheel=new THREE.Mesh(
+    new THREE.CylinderGeometry(.42,.42,.25,16),
+    wheelMat
+   );
+   wheel.rotation.z=Math.PI/2;
+   wheel.position.set(x,.48,z);
+   vehicle.add(wheel);wheels.push(wheel);
+  }
+ }
+ const lightsMat=new THREE.MeshStandardMaterial({color:0xfff0b0,emissive:0x554400});
+ for(const x of [-.72,.72]){
+  const light=new THREE.Mesh(new THREE.BoxGeometry(.42,.2,.08),lightsMat);
+  light.position.set(x,.95,2.03);vehicle.add(light);
+ }
+ vehicle.position.set(data.x??5,0,data.z??8);
+ vehicle.rotation.y=data.rotation??0;
+ scene.add(vehicle);
+ vehicle.userData.wheels=wheels;
+ vehicle.userData.color=data.color||vehicleColors[vehicleColorIndex];
+}
+
+function buyVehicle(){
+ if(vehicleOwned){toast('すでに車を所有しています');return}
+ if(coins<300){toast('コインが足りません');return}
+ coins-=300;vehicleOwned=true;
+ createVehicle();
+ save();updateStats();toast('車を購入しました');
+}
+
+function enterVehicle(){
+ if(!vehicleOwned||!vehicle){toast('先に車を購入してください');return}
+ if(!driving){
+  if(Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)>6){
+   toast('車の近くまで移動してください');return;
+  }
+  driving=true;player.visible=false;vehicleSpeed=0;
+  toast('運転を開始しました');
+ }else{
+  driving=false;player.visible=true;
+  player.position.set(vehicle.position.x+3,0,vehicle.position.z);
+  vehicleSpeed=0;toast('車から降りました');
+ }
+ updateStats();save();
+}
+
+function changeVehicleColor(){
+ if(!vehicleOwned||!vehicle){toast('車がありません');return}
+ vehicleColorIndex=(vehicleColorIndex+1)%vehicleColors.length;
+ const color=vehicleColors[vehicleColorIndex];
+ vehicle.traverse(o=>{
+  if(o.isMesh&&o.material&&o.material.metalness>.2){
+   o.material.color.setHex(color);
+  }
+ });
+ vehicle.userData.color=color;
+ save();toast('車体カラーを変更しました');
+}
+
+function placeBuilding(){
+ const x=Math.round(player.position.x/2)*2;
+ const z=Math.round(player.position.z/2)*2;
+ if(!isClaimed(x,z)){toast('取得した土地内に設置してください');return}
+ if(buildings.some(b=>Math.hypot(b.x-x,b.z-z)<5)){toast('建物が近すぎます');return}
+ const cost=buildType==='park'?50:100;
+ if(coins<cost||wood<15||stone<10){toast('資材不足');return}
+ coins-=cost;wood-=15;stone-=10;
+ makeBuilding({kind:buildType,x,z,rotation,color:'#d8c49a',scale:1});
+ mode='normal';buildType=null;updateStats();save();toast('建物を設置しました');
+}
+
+function placeRoad(){
+ const x=Math.round(player.position.x/2)*2;
+ const z=Math.round(player.position.z/2)*2;
+ if(!isClaimed(x,z)){toast('取得した土地内に設置してください');return}
+ if(coins<20||stone<2){toast('資材不足');return}
+ coins-=20;stone-=2;
+ makeRoad({x,z,rotation});updateStats();save();toast('道路を設置しました');
+}
+
+function save(){
+ localStorage.setItem('zenvarx-continent-v2',JSON.stringify({
+  claimed,coins,wood,stone,
+  player:{x:player.position.x,z:player.position.z},
+  buildings:buildings.map(({group,...b})=>b),
+  roads:roads.map(({group,...r})=>r),
+  vehicleOwned,
+  vehicle:vehicle?{
+   x:vehicle.position.x,z:vehicle.position.z,
+   rotation:vehicle.rotation.y,color:vehicle.userData.color
+  }:null
+ }));
+}
+
+function load(){
+ try{
+  const d=JSON.parse(localStorage.getItem('zenvarx-continent-v2')||'{}');
+  claimed.push(...(d.claimed||[]));
+  coins=d.coins??coins;wood=d.wood??wood;stone=d.stone??stone;
+  if(d.player)player.position.set(d.player.x??0,0,d.player.z??8);
+  claimed.forEach(drawParcel);
+  (d.buildings||[]).forEach(makeBuilding);
+  (d.roads||[]).forEach(makeRoad);
+  vehicleOwned=!!d.vehicleOwned;
+  if(vehicleOwned)createVehicle(d.vehicle||{});
+ }catch(e){console.warn('セーブデータ読み込みエラー',e)}
+ updateStats();
+}
+
+document.getElementById('land').onclick=claimLand;
+document.querySelectorAll('[data-build]').forEach(b=>{
+ b.onclick=()=>{mode='build';buildType=b.dataset.build;toast('取得した土地内で決定を押してください')};
+});
+document.getElementById('roadMode').onclick=()=>{mode='road';toast('道路設置モード')};
+document.getElementById('vehicleBuy').onclick=buyVehicle;
+document.getElementById('vehicleEnter').onclick=enterVehicle;
+document.getElementById('vehicleColor').onclick=changeVehicleColor;
+document.getElementById('vehicleReset').onclick=()=>{
+ if(!vehicle){toast('車がありません');return}
+ vehicle.position.set(player.position.x+3,0,player.position.z);
+ vehicleSpeed=0;save();toast('車両を移動しました');
+};
+document.getElementById('confirm').onclick=()=>{
+ if(mode==='build'&&buildType)placeBuilding();
+ else if(mode==='road')placeRoad();
+ else toast('設置モードを選択してください');
+};
+document.getElementById('cancel').onclick=()=>{mode='normal';buildType=null;toast('キャンセルしました')};
+document.getElementById('jump').onclick=()=>{if(!driving&&player.position.y<.05)jumpVelocity=8};
+document.getElementById('horn').onclick=()=>toast('♪ プップー！');
+
+const stick=document.getElementById('stick');
+const knob=document.getElementById('knob');
+let stickPointer=null;
+function stickMove(e){
+ const r=stick.getBoundingClientRect();
+ let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
+ const len=Math.hypot(dx,dy),max=36;
+ if(len>max){dx=dx/len*max;dy=dy/len*max}
+ knob.style.transform=`translate(${dx}px,${dy}px)`;
+ moveX=dx/max;moveZ=dy/max;
+}
+function resetStick(){stickPointer=null;moveX=moveZ=0;knob.style.transform='translate(0,0)'}
+stick.addEventListener('pointerdown',e=>{stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);stickMove(e)});
+stick.addEventListener('pointermove',e=>{if(stickPointer===e.pointerId)stickMove(e)});
+stick.addEventListener('pointerup',resetStick);
+stick.addEventListener('pointercancel',resetStick);
+
+const keys={};
+window.addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+let dragging=false,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{
+ dragging=true;lastX=e.clientX;lastY=e.clientY;
+});
+window.addEventListener('pointerup',()=>dragging=false);
+window.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ camera.position.x-=(e.clientX-lastX)*.035;
+ camera.position.z+=(e.clientY-lastY)*.035;
+ lastX=e.clientX;lastY=e.clientY;
+});
+
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-lastTime)/1000,.04);
+ lastTime=now;
+ let mx=moveX+(keys.d?1:0)-(keys.a?1:0);
+ let mz=moveZ+(keys.s?1:0)-(keys.w?1:0);
+ const len=Math.hypot(mx,mz);
+ if(len>1){mx/=len;mz/=len}
+
+ if(driving&&vehicle){
+  const acceleration=mz!==0?mz:0;
+  vehicleSpeed+=acceleration*18*dt;
+  vehicleSpeed*=Math.pow(.985,dt*60);
+  vehicleSpeed=Math.max(-12,Math.min(28,vehicleSpeed));
+  vehicle.rotation.y+=mx*1.8*dt*(Math.abs(vehicleSpeed)/12);
+  vehicle.position.x+=Math.sin(vehicle.rotation.y)*vehicleSpeed*dt;
+  vehicle.position.z+=Math.cos(vehicle.rotation.y)*vehicleSpeed*dt;
+  vehicle.userData.wheels.forEach(w=>w.rotation.x+=vehicleSpeed*dt*2);
+  player.position.set(vehicle.position.x,0,vehicle.position.z);
+ }else{
+  player.position.x+=mx*9*dt;
+  player.position.z+=mz*9*dt;
+  jumpVelocity-=18*dt;
+  player.position.y+=jumpVelocity*dt;
+  if(player.position.y<0){player.position.y=0;jumpVelocity=0}
+  if(mx||mz)player.rotation.y=Math.atan2(mx,mz);
+ }
+
+ const focus=driving&&vehicle?vehicle.position:player.position;
+ camera.lookAt(focus.x,focus.y+3,focus.z);
+ if(!dragging){
+  camera.position.x+=(focus.x-camera.position.x)*dt*.5;
+  camera.position.z+=(focus.z+18-camera.position.z)*dt*.5;
+  camera.position.y+=(focus.y+13-camera.position.y)*dt*.5;
+ }
+ renderer.render(scene,camera);
+}
+
+load();
+requestAnimationFrame(animate);
+window.addEventListener('beforeunload',save);
+window.addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
