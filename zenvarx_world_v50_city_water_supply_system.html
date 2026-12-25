@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V50 — City Water Supply System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V50</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市水道・下水道管理システム</h3>
+<div id="message">水道施設を建設して街に安全な水を供給しよう。</div>
+<div class="buttons">
+<button onclick="setMode('plant')">💧 浄水場 900G</button>
+<button onclick="setMode('pump')">🚰 ポンプ場 500G</button>
+<button onclick="setMode('reservoir')">🏞️ 貯水池 700G</button>
+<button onclick="setMode('sewer')">♻️ 下水処理場 800G</button>
+<button onclick="setMode('pipe')">🔵 配水管 100G</button>
+<button onclick="setMode('well')">🪣 井戸 300G</button>
+<button onclick="produceWater()">水を生産</button>
+<button onclick="supplyWater()">街へ給水</button>
+<button onclick="treatWaste()">下水を処理</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="collectWaterFees()">水道料金回収</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">水道レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const TYPES={
+ plant:{name:"浄水場",icon:"💧",cost:900,production:100,capacity:300},
+ pump:{name:"ポンプ場",icon:"🚰",cost:500,production:45,capacity:150},
+ reservoir:{name:"貯水池",icon:"🏞️",cost:700,production:0,capacity:500},
+ sewer:{name:"下水処理場",icon:"♻️",cost:800,production:0,capacity:200},
+ pipe:{name:"配水管",icon:"🔵",cost:100,production:0,capacity:0},
+ well:{name:"井戸",icon:"🪣",cost:300,production:25,capacity:80}
+};
+function defaults(){return{facilities:[],water:0,waste:0,waterQuality:70,coverage:0,totalSupplied:0,totalTreated:0,totalFees:0,level:1,waterDemand:50,lastReport:"水道実績はまだありません。"}}
+let data={
+ coins:1000,day:1,
+ waterSystem:defaults(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],roads:[],environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+let mode="select",selected=null,logs=[],tiles=[];
+function n(v){const x=Number(v);return Number.isFinite(x)?Math.max(0,Math.floor(x)):0}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){logs.unshift("DAY "+n(data.day)+"："+v);logs=logs.slice(0,5);document.getElementById("log").innerHTML=logs.join("<br>")}
+function merge(base,source){if(!source||typeof source!=="object"||Array.isArray(source))return base;return Object.assign({},base,source)}
+function normalize(source){
+ const w=merge(defaults(),source);
+ if(!Array.isArray(w.facilities))w.facilities=[];
+ w.facilities=w.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ w.facilities.forEach(v=>{v.x=Number(v.x);v.y=Number(v.y);v.level=Math.max(1,n(v.level));v.condition=Math.min(100,n(v.condition===undefined?100:v.condition))});
+ w.water=n(w.water);w.waste=n(w.waste);w.waterQuality=Math.min(100,n(w.waterQuality));w.coverage=Math.min(100,n(w.coverage));
+ w.totalSupplied=n(w.totalSupplied);w.totalTreated=n(w.totalTreated);w.totalFees=n(w.totalFees);w.level=Math.max(1,n(w.level));w.waterDemand=Math.max(1,n(w.waterDemand));
+ return w;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);data.coins=n(data.coins);data.day=Math.max(1,n(data.day));
+  data.waterSystem=normalize(old.waterSystem);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);next.waterSystem=data.waterSystem;
+  localStorage.setItem(KEY,JSON.stringify(next));return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){return data.waterSystem.facilities.find(v=>v.x===x&&v.y===y)||null}
+function has(list,x,y){return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y)}
+function occupied(x,y){
+ if(facilityAt(x,y)||has(data.buildings,x,y)||has(data.roads,x,y)||has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y)||data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(has(data.industry.sites,x,y))return true;
+ for(const key of ["tourism","education","healthcare","security","disaster","commerce","logistics"]){
+  const a=data[key]&&data[key].facilities;if(Array.isArray(a)&&has(a,x,y))return true;
+  const b=data[key]&&data[key].sites;if(Array.isArray(b)&&has(b,x,y))return true;
+ }
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");world.innerHTML="";tiles=[];
+ for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
+  const tile=document.createElement("div");tile.className="tile";tile.dataset.x=String(x);tile.dataset.y=String(y);
+  tile.addEventListener("click",()=>tap(x,y));world.appendChild(tile);tiles.push(tile);
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y),f=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const hf=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y),tree=has(data.environment.trees,x,y),park=has(data.environment.parks,x,y);
+  const industry=data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const education=data.education&&data.education.facilities&&data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const medical=data.healthcare&&data.healthcare.facilities&&data.healthcare.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const security=data.security&&data.security.facilities&&data.security.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  tile.className="tile";tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(hf)tile.textContent=hf.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=({hospital:"🏥",clinic:"🩺",pharmacy:"💊",care:"🧑‍🦽",wellness:"💪"})[medical.type]||"🏥";
+  if(security)tile.textContent=({police:"🚓",station:"👮",camera:"📹",light:"💡",guard:"🛡️",patrol:"🚨"})[security.type]||"🚓";
+  if(f)tile.textContent=TYPES[f.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const w=data.waterSystem;
+ document.getElementById("stats").innerHTML="所持金 "+n(data.coins)+"G<br>貯水量 "+n(w.water)+"L";
+}
+function setMode(next){mode=next;selected=null;msg(next==="select"?"水道施設を選択してください。":TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");render()}
+function tap(x,y){
+ if(mode==="select"){selected={x,y};const f=facilityAt(x,y);if(f)showFacility(f);else{msg("水道施設はありません。");document.getElementById("details").textContent="座標："+x+","+y}render();return}
+ if(TYPES[mode])build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const f={id:"water_"+Date.now()+"_"+Math.floor(Math.random()*10000),type,x,y,level:1,condition:100};
+ data.waterSystem.facilities.push(f);mode="select";selected={x,y};
+ log(TYPES[type].name+"を建設しました。");msg(TYPES[type].name+"を建設しました。");save();render();showFacility(f);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML="<b>"+TYPES[f.type].name+"</b><br>位置："+f.x+","+f.y+"<br>レベル："+n(f.level)+"<br>状態："+n(f.condition)+"%<br>能力："+TYPES[f.type].production*n(f.level)+"L<br><button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.waterSystem.facilities.find(v=>v.id===id);if(!f)return;
+ const cost=n(f.level)*350;if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;f.level++;f.condition=100;log(TYPES[f.type].name+"を強化しました。");save();render();showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に水道施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);if(!f){msg("選択場所に水道施設がありません。");return}upgradeFacility(f.id);
+}
+function produceWater(){
+ const w=data.waterSystem;
+ const sources=w.facilities.filter(f=>["plant","pump","well"].includes(f.type)&&f.condition>0);
+ if(!sources.length){msg("浄水場・ポンプ場・井戸を建設してください。");return}
+ const capacity=w.facilities.filter(f=>f.type==="reservoir").reduce((s,f)=>s+TYPES.reservoir.capacity*n(f.level),0);
+ const base=sources.reduce((s,f)=>s+TYPES[f.type].production*n(f.level)*f.condition/100,0);
+ const produced=Math.floor(base);
+ if(produced<=0){msg("水を生産できません。施設を修理してください。");return}
+ const storage=capacity>0?capacity:200;
+ const actual=Math.min(produced,Math.max(0,storage-w.water));
+ if(actual<=0){msg("貯水容量がいっぱいです。貯水池を増設してください。");return}
+ w.water+=actual;w.waterQuality=Math.min(100,w.waterQuality+2);
+ log(actual+"Lの水を生産しました。");msg(actual+"Lの水を貯水しました。");save();render();showReport();
+}
+function supplyWater(){
+ const w=data.waterSystem;
+ const pipes=w.facilities.filter(f=>f.type==="pipe"&&f.condition>0).length;
+ const pumps=w.facilities.filter(f=>f.type==="pump"&&f.condition>0).length;
+ const treatment=w.facilities.filter(f=>f.type==="plant"&&f.condition>0).length;
+ if(w.water<=0){msg("貯水量がありません。先に水を生産してください。");return}
+ if(!pipes&&!pumps&&!treatment){msg("配水管・ポンプ場・浄水場が必要です。");return}
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const demand=Math.max(20,residents*10+20);
+ const network=Math.max(20,pipes*50+pumps*40+treatment*30);
+ const supplied=Math.min(w.water,demand,network);
+ w.water-=supplied;w.totalSupplied+=supplied;
+ w.coverage=Math.min(100,Math.floor((w.totalSupplied/Math.max(1,data.day*demand))*100));
+ w.waterQuality=Math.max(0,Math.min(100,w.waterQuality));
+ log(supplied+"Lを街へ給水しました。");msg(supplied+"Lを街へ給水しました。");save();render();showReport();
+}
+function treatWaste(){
+ const w=data.waterSystem;
+ const plants=w.facilities.filter(f=>f.type==="sewer"&&f.condition>0);
+ if(!plants.length){msg("下水処理場を建設してください。");return}
+ if(w.waste<=0){msg("処理する下水がありません。");return}
+ const capacity=plants.reduce((s,f)=>s+TYPES.sewer.capacity*n(f.level)*f.condition/100,0);
+ const treated=Math.min(w.waste,Math.floor(capacity));
+ w.waste-=treated;w.totalTreated+=treated;w.waterQuality=Math.min(100,w.waterQuality+Math.ceil(treated/20));
+ log(treated+"Lの下水を処理しました。");msg(treated+"Lの下水を処理しました。");save();render();showReport();
+}
+function collectWaterFees(){
+ const w=data.waterSystem;
+ if(w.totalSupplied<=0){msg("まだ給水実績がありません。");return}
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const fees=Math.max(20,residents*15+Math.floor(w.totalSupplied/10));
+ data.coins+=fees;w.totalFees+=fees;
+ log("水道料金"+fees+"Gを回収しました。");msg("水道料金"+fees+"Gを回収しました。");save();render();showReport();
+}
+function advanceDay(){
+ data.day++;const w=data.waterSystem;
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const demand=Math.max(20,residents*10+20);
+ w.waste+=Math.min(w.totalSupplied,demand);
+ const upkeep=w.facilities.reduce((s,f)=>s+n(f.level)*3,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ w.facilities.forEach(f=>f.condition=Math.max(0,n(f.condition)-1));
+ if(w.waterQuality<30)w.coverage=Math.max(0,w.coverage-2);
+ msg("DAY "+data.day+"。水道施設の維持費 "+upkeep+"Gを支払いました。");
+ log("1日経過。下水 "+w.waste+"L。");save();render();showReport();
+}
+function showReport(){
+ const w=data.waterSystem;
+ const counts={plant:0,pump:0,reservoir:0,sewer:0,pipe:0,well:0};
+ w.facilities.forEach(f=>{if(counts[f.type]!==undefined)counts[f.type]++});
+ document.getElementById("details").innerHTML="<b>都市水道レポート</b><br>貯水量："+n(w.water)+"L<br>未処理下水："+n(w.waste)+"L<br>水質："+n(w.waterQuality)+"/100<br>給水カバー率："+n(w.coverage)+"%<br>浄水場："+counts.plant+"<br>ポンプ場："+counts.pump+"<br>貯水池："+counts.reservoir+"<br>下水処理場："+counts.sewer+"<br>配水管："+counts.pipe+"<br>井戸："+counts.well+"<br>累計給水量："+n(w.totalSupplied)+"L<br>累計処理量："+n(w.totalTreated)+"L<br>水道料金収入："+n(w.totalFees)+"G";
+ msg("都市水道レポートを表示しました。");
+}
+load();createWorld();showReport();
+</script>
+</body>
+</html>
