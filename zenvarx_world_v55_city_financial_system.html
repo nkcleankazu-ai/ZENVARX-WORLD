@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V55 — City Financial System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V55</b><span>CITY FINANCIAL SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>都市金融マップ</h3>
+<div id="map"></div>
+<p class="muted">銀行・ATM・証券会社などを建設し、都市の金融サービスを発展させよう。</p>
+</div>
+<div class="panel">
+<h3>金融施設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>金融都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>預金残高</small><strong id="deposits">0G</strong></div>
+<div class="stat"><small>融資残高</small><strong id="loans">0G</strong></div>
+<div class="stat"><small>金融利用者</small><strong id="customers">0人</strong></div>
+<div class="stat"><small>金融収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="activateBanking()">金融サービス開始</button>
+<button class="wide" onclick="collectIncome()">金融収益を回収</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>金融事業メニュー</h3>
+<div class="buttons">
+<button onclick="deposit()">預金する</button>
+<button onclick="withdraw()">預金を引き出す</button>
+<button onclick="takeLoan()">融資を受ける</button>
+<button onclick="repayLoan()">融資を返済</button>
+<button class="wide" onclick="showReport()">金融レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">都市金融事業を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2";
+const N=13;
+const TYPES={
+ bank:{name:"都市銀行",icon:"🏦",cost:1200,capacity:300,rate:12},
+ atm:{name:"ATMセンター",icon:"🏧",cost:350,capacity:80,rate:4},
+ stock:{name:"証券会社",icon:"📈",cost:900,capacity:180,rate:15},
+ insurance:{name:"保険会社",icon:"🛡️",cost:750,capacity:150,rate:10},
+ credit:{name:"信用金庫",icon:"💳",cost:650,capacity:130,rate:8},
+ exchange:{name:"両替センター",icon:"💱",cost:500,capacity:100,rate:7}
+};
+let data={
+ money:5000,day:1,
+ financialSystem:{
+ facilities:[],level:1,active:false,
+ deposits:0,loans:0,customers:0,
+ totalIncome:0,lastIncome:0,
+ totalDeposited:0,totalWithdrawn:0,
+ interestRate:1
+ }};
+let selected=null,mode="select",message="都市金融事業を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+
+function normalize(){
+ const old=data.financialSystem&&typeof data.financialSystem==="object"?data.financialSystem:{};
+ data.financialSystem={
+  facilities:Array.isArray(old.facilities)?old.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))):[],
+  level:Math.max(1,n(old.level)||1),
+  active:!!old.active,
+  deposits:Math.max(0,n(old.deposits)),
+  loans:Math.max(0,n(old.loans)),
+  customers:Math.max(0,n(old.customers)),
+  totalIncome:Math.max(0,n(old.totalIncome)),
+  lastIncome:Math.max(0,n(old.lastIncome)),
+  totalDeposited:Math.max(0,n(old.totalDeposited)),
+  totalWithdrawn:Math.max(0,n(old.totalWithdrawn)),
+  interestRate:Math.max(.1,n(old.interestRate)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const saved=JSON.parse(raw);
+   if(saved&&typeof saved==="object")data={...data,...saved};
+  }
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。端末の空き容量を確認してください。");}
+}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.financialSystem.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+  data.buildings,data.structures,
+  data.housing&&data.housing.homes,
+  data.housing&&data.housing.facilities,
+  data.education&&data.education.facilities,
+  data.healthcare&&data.healthcare.facilities,
+  data.security&&data.security.facilities,
+  data.disaster&&data.disaster.facilities,
+  data.tourism&&data.tourism.facilities,
+  data.waterSystem&&data.waterSystem.facilities,
+  data.energySystem&&data.energySystem.facilities,
+  data.wasteSystem&&data.wasteSystem.facilities,
+  data.communications&&data.communications.facilities,
+  data.internetService&&data.internetService.facilities,
+  data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const s=data.financialSystem;
+ let capacity=0,customers=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type];
+  const condition=Math.max(0,Math.min(100,n(f.condition??100)))/100;
+  const level=Math.max(1,n(f.level)||1);
+  capacity+=t.capacity*level*condition;
+ });
+ const residents=data.housing&&Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ const businesses=data.industry&&Array.isArray(data.industry.sites)?data.industry.sites.length:0;
+ const demand=residents*2+businesses*10;
+ customers=Math.floor(Math.min(capacity,demand||capacity));
+ s.customers=Math.max(0,customers);
+}
+function render(){
+ calculate();
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const s=data.financialSystem;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("deposits").textContent=Math.floor(s.deposits)+"G";
+ $("loans").textContent=Math.floor(s.loans)+"G";
+ $("customers").textContent=s.customers+"人";
+ $("income").textContent=Math.floor(s.lastIncome)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;
+ $("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(n(f.condition??100))+"%"+
+ "<br>利用者容量："+t.capacity*f.level+"人";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;
+ render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"finance_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100};
+ facilities().push(f);
+ selected=f.id;
+ save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const cost=350*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,n(f.condition)+10);
+ save();render();notify("施設をレベル"+f.level+"に強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const condition=n(f.condition??100);
+ if(condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;
+ save();render();notify("施設を修理しました。");
+}
+function activateBanking(){
+ const s=data.financialSystem;
+ if(!facilities().length){notify("先に金融施設を建設してください。");return;}
+ if(s.active){notify("金融サービスは稼働中です。");return;}
+ if(data.money<500){notify("開始費用500Gが必要です。");return;}
+ data.money-=500;s.active=true;
+ save();render();notify("都市金融サービスを開始しました。");
+}
+function collectIncome(){
+ const s=data.financialSystem;
+ if(!s.active){notify("先に金融サービスを開始してください。");return;}
+ const amount=Math.floor(s.customers*(2+s.level*.5));
+ if(amount<=0){notify("利用者がいません。住宅や施設を増やしてください。");return;}
+ data.money+=amount;s.totalIncome+=amount;s.lastIncome=amount;
+ save();render();notify("金融収益 "+amount+"G を回収しました。");
+}
+function deposit(){
+ const s=data.financialSystem;
+ const amount=500;
+ if(data.money<amount){notify("預金するには500G必要です。");return;}
+ data.money-=amount;s.deposits+=amount;s.totalDeposited+=amount;
+ save();render();notify("500Gを預金しました。");
+}
+function withdraw(){
+ const s=data.financialSystem;
+ const amount=500;
+ if(s.deposits<amount){notify("預金残高が500G未満です。");return;}
+ s.deposits-=amount;data.money+=amount;s.totalWithdrawn+=amount;
+ save();render();notify("500Gを引き出しました。");
+}
+function takeLoan(){
+ const s=data.financialSystem;
+ const amount=1000;
+ if(s.loans+amount>5000){notify("融資上限は5000Gです。");return;}
+ s.loans+=amount;data.money+=amount;
+ save();render();notify("1000Gの融資を受けました。返済を忘れずに。");
+}
+function repayLoan(){
+ const s=data.financialSystem;
+ const amount=Math.min(500,s.loans);
+ if(amount<=0){notify("返済する融資残高がありません。");return;}
+ if(data.money<amount){notify("返済資金が足りません。");return;}
+ data.money-=amount;s.loans-=amount;
+ save();render();notify(amount+"Gを返済しました。");
+}
+function advanceDay(){
+ const s=data.financialSystem;
+ data.day++;
+ facilities().forEach(f=>f.condition=Math.max(0,n(f.condition??100)-1));
+ let interest=Math.floor(s.deposits*s.interestRate/1000);
+ let loanCost=Math.ceil(s.loans*.002);
+ s.deposits+=interest;
+ s.loans+=loanCost;
+ let income=0,upkeep=facilities().length*8;
+ if(s.active){
+  calculate();
+  income=Math.floor(s.customers*(1+s.level*.15));
+  data.money+=income;
+  s.totalIncome+=income;
+ }
+ data.money=Math.max(0,data.money+interest-loanCost-upkeep);
+ s.lastIncome=income;
+ save();render();
+ notify("1日経過。金融収益："+income+"G、預金利息："+interest+"G、融資利息："+loanCost+"G、維持費："+upkeep+"G。");
+}
+function showReport(){
+ calculate();
+ const s=data.financialSystem;
+ notify("【都市金融レポート】\n"+
+ "施設数："+facilities().length+"\n"+
+ "金融利用者："+s.customers+"人\n"+
+ "預金残高："+s.deposits+"G\n"+
+ "融資残高："+s.loans+"G\n"+
+ "預金累計："+s.totalDeposited+"G\n"+
+ "引出累計："+s.totalWithdrawn+"G\n"+
+ "累計収益："+s.totalIncome+"G\n"+
+ "サービス："+(s.active?"稼働中":"停止中"));
+}
+load();
+setupButtons();
+render();
+$("message").textContent=message;
+</script>
+</body>
+</html>
