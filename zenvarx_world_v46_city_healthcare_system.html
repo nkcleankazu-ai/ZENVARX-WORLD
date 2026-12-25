@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V46 — City Healthcare System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V46</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市医療・健康管理システム</h3>
+<div id="message">病院や診療所を建設して住民の健康を守ろう。</div>
+<div class="buttons">
+<button onclick="setMode('hospital')">🏥 総合病院 1200G</button>
+<button onclick="setMode('clinic')">🩺 診療所 500G</button>
+<button onclick="setMode('pharmacy')">💊 薬局 350G</button>
+<button onclick="setMode('care')">🧑‍🦽 介護施設 700G</button>
+<button onclick="setMode('wellness')">💪 健康センター 600G</button>
+<button onclick="setMode('select')">選択</button>
+<button onclick="treatResidents()">住民を診療</button>
+<button onclick="runCheckup()">健康診断</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="collectMedicalFunding()">医療予算</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">医療レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ hospital:{name:"総合病院",icon:"🏥",cost:1200,capacity:30,health:12},
+ clinic:{name:"診療所",icon:"🩺",cost:500,capacity:12,health:7},
+ pharmacy:{name:"薬局",icon:"💊",cost:350,capacity:0,health:3},
+ care:{name:"介護施設",icon:"🧑‍🦽",cost:700,capacity:15,health:8},
+ wellness:{name:"健康センター",icon:"💪",cost:600,capacity:20,health:10}
+};
+
+function defaultHealth(){
+ return {
+  facilities:[],
+  level:1,
+  cityHealth:70,
+  totalPatients:0,
+  totalTreatments:0,
+  totalFunding:0,
+  outbreaks:0,
+  lastReport:"医療実績はまだありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ healthcare:defaultHealth(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function n(v){
+ const value=Number(v);
+ return Number.isFinite(value)?Math.max(0,Math.floor(value)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalizeHealth(source){
+ const h=merge(defaultHealth(),source);
+ if(!Array.isArray(h.facilities))h.facilities=[];
+ h.facilities=h.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ h.facilities.forEach(v=>{
+  v.x=Number(v.x);v.y=Number(v.y);
+  v.level=Math.max(1,n(v.level));
+  v.condition=Math.min(100,n(v.condition===undefined?100:v.condition));
+ });
+ h.level=Math.max(1,n(h.level));
+ h.cityHealth=Math.min(100,n(h.cityHealth));
+ h.totalPatients=n(h.totalPatients);
+ h.totalTreatments=n(h.totalTreatments);
+ h.totalFunding=n(h.totalFunding);
+ h.outbreaks=n(h.outbreaks);
+ return h;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.healthcare=normalizeHealth(old.healthcare);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.healthcare=data.healthcare;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){
+ return data.healthcare.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(facilityAt(x,y))return true;
+ if(has(data.buildings,x,y)||has(data.roads,x,y))return true;
+ if(has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(Array.isArray(data.industry.sites)&&has(data.industry.sites,x,y))return true;
+ if(data.education&&Array.isArray(data.education.facilities)&&data.education.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const medical=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const housingFacility=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=Array.isArray(data.industry.sites)?data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y):null;
+  const education=data.education&&Array.isArray(data.education.facilities)?data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y):null;
+  tile.className="tile";
+  tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(housingFacility)tile.textContent=housingFacility.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=TYPES[medical.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "都市健康度 "+n(data.healthcare.cityHealth)+"/100";
+}
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select")msg("医療施設を選択してください。");
+ else msg(TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const facility=facilityAt(x,y);
+  if(facility)showFacility(facility);
+  else{
+   msg("医療施設はありません。");
+   document.getElementById("details").textContent="座標："+x+","+y;
+  }
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const facility={
+  id:"med_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+  type:type,x:x,y:y,level:1,condition:100
+ };
+ data.healthcare.facilities.push(facility);
+ mode="select";
+ selected={x,y};
+ log(TYPES[type].name+"を建設しました。");
+ msg(TYPES[type].name+"を建設しました。");
+ save();
+ render();
+ showFacility(facility);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML=
+  "<b>"+TYPES[f.type].name+"</b><br>"+
+  "位置："+f.x+","+f.y+"<br>"+
+  "レベル："+n(f.level)+"<br>"+
+  "施設状態："+n(f.condition)+"%<br>"+
+  "医療能力："+TYPES[f.type].capacity*n(f.level)+"人<br>"+
+  "<button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.healthcare.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=n(f.level)*400;
+ if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ f.level=n(f.level)+1;
+ f.condition=100;
+ log(TYPES[f.type].name+"をレベル"+f.level+"に強化しました。");
+ save();
+ render();
+ showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に医療施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);
+ if(!f){msg("選択した場所に医療施設がありません。");return}
+ upgradeFacility(f.id);
+}
+function treatResidents(){
+ const residents=data.housing.residents;
+ if(!Array.isArray(residents)||residents.length===0){
+  msg("診療する住民がいません。住宅に住民を募集してください。");
+  return;
+ }
+ const facilities=data.healthcare.facilities.filter(v=>v.type!=="pharmacy");
+ if(facilities.length===0){msg("病院または診療所を建設してください。");return}
+ const capacity=facilities.reduce((sum,v)=>sum+TYPES[v.type].capacity*n(v.level),0);
+ const patients=Math.min(residents.length,capacity);
+ const cost=patients*15;
+ if(n(data.coins)<cost){msg("診療費が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ let gain=facilities.reduce((sum,v)=>sum+TYPES[v.type].health*n(v.level),0);
+ if(data.healthcare.facilities.some(v=>v.type==="pharmacy"))gain+=3;
+ gain=Math.max(1,Math.min(20,gain));
+ data.healthcare.cityHealth=Math.min(100,n(data.healthcare.cityHealth)+gain);
+ data.healthcare.totalPatients+=patients;
+ data.healthcare.totalTreatments++;
+ residents.forEach(r=>{r.health=Math.min(100,n(r.health===undefined?70:r.health)+gain)});
+ log(patients+"人を診療。都市健康度+"+gain);
+ msg(patients+"人の診療が完了しました。都市健康度+"+gain);
+ save();
+ render();
+ showReport();
+}
+function runCheckup(){
+ const residents=data.housing.residents;
+ if(!Array.isArray(residents)||residents.length===0){
+  msg("健康診断を受ける住民がいません。");
+  return;
+ }
+ const centers=data.healthcare.facilities.filter(v=>v.type==="hospital"||v.type==="clinic"||v.type==="wellness");
+ if(centers.length===0){msg("病院・診療所・健康センターが必要です。");return}
+ const capacity=centers.reduce((sum,v)=>sum+TYPES[v.type].capacity*n(v.level),0);
+ const checked=Math.min(residents.length,capacity);
+ const cost=checked*8;
+ if(n(data.coins)<cost){msg("健康診断費用が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ residents.slice(0,checked).forEach(r=>{
+  r.health=Math.min(100,n(r.health===undefined?70:r.health)+5);
+ });
+ data.healthcare.cityHealth=Math.min(100,n(data.healthcare.cityHealth)+2);
+ data.healthcare.totalPatients+=checked;
+ log(checked+"人の健康診断を実施しました。");
+ msg(checked+"人の健康診断が完了しました。");
+ save();
+ render();
+ showReport();
+}
+function collectMedicalFunding(){
+ const amount=data.healthcare.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].health*n(v.level)*15;
+ },0);
+ if(amount<=0){msg("医療施設がありません。");return}
+ data.coins+=amount;
+ data.healthcare.totalFunding+=amount;
+ log("医療予算 "+amount+"Gを受け取りました。");
+ msg("医療予算 "+amount+"Gを受け取りました。");
+ save();
+ render();
+ showReport();
+}
+function advanceDay(){
+ data.day=n(data.day)+1;
+ const upkeep=data.healthcare.facilities.reduce((sum,v)=>sum+n(v.level)*8,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ data.healthcare.facilities.forEach(v=>{
+  v.condition=Math.max(0,n(v.condition)-2);
+ });
+ const residents=data.housing.residents;
+ if(Array.isArray(residents)&&residents.length){
+  residents.forEach(r=>{
+   const current=n(r.health===undefined?70:r.health);
+   r.health=Math.max(0,current-1);
+  });
+  if(!data.healthcare.facilities.some(v=>v.type==="hospital"||v.type==="clinic")){
+   data.healthcare.cityHealth=Math.max(0,n(data.healthcare.cityHealth)-3);
+  }
+ }
+ if(data.healthcare.cityHealth<35){
+  data.healthcare.outbreaks++;
+  msg("警告：都市の健康状態が悪化しています。医療施設を増やしてください。");
+ }else{
+  msg("DAY "+data.day+"。医療施設維持費 "+upkeep+"Gを支払いました。");
+ }
+ log("1日経過。医療施設維持費 "+upkeep+"G");
+ save();
+ render();
+ showReport();
+}
+function showReport(){
+ const h=data.healthcare;
+ const counts={hospital:0,clinic:0,pharmacy:0,care:0,wellness:0};
+ h.facilities.forEach(v=>{if(counts[v.type]!==undefined)counts[v.type]++});
+ const residents=Array.isArray(data.housing.residents)?data.housing.residents:[];
+ const avg=residents.length?Math.round(residents.reduce((sum,r)=>sum+n(r.health===undefined?70:r.health),0)/residents.length):0;
+ document.getElementById("details").innerHTML=
+  "<b>都市医療レポート</b><br>"+
+  "都市健康度："+n(h.cityHealth)+"/100<br>"+
+  "平均住民健康度："+avg+"/100<br>"+
+  "総合病院："+counts.hospital+"施設<br>"+
+  "診療所："+counts.clinic+"施設<br>"+
+  "薬局："+counts.pharmacy+"施設<br>"+
+  "介護施設："+counts.care+"施設<br>"+
+  "健康センター："+counts.wellness+"施設<br>"+
+  "累計診療人数："+n(h.totalPatients)+"人<br>"+
+  "診療実施回数："+n(h.totalTreatments)+"回<br>"+
+  "医療予算累計："+n(h.totalFunding)+"G<br>"+
+  "健康悪化警告："+n(h.outbreaks)+"回";
+ msg("都市医療レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
