@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V45 — City Education System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V45</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市教育・学校運営管理</h3>
+<div id="message">学校を建設して住民の教育水準を高めよう。</div>
+<div class="buttons">
+<button onclick="setMode('school')">🏫 小学校 500G</button>
+<button onclick="setMode('highschool')">🎓 高校 800G</button>
+<button onclick="setMode('university')">🏛️ 大学 1500G</button>
+<button onclick="setMode('library')">📚 図書館 400G</button>
+<button onclick="setMode('training')">🧰 職業訓練所 700G</button>
+<button onclick="setMode('select')">選択</button>
+<button onclick="educate()">教育を実施</button>
+<button onclick="upgradeSelected()">学校を強化</button>
+<button onclick="collectFunding()">教育予算を受け取る</button>
+<button onclick="showResidents()">住民の教育状況</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">教育レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ school:{name:"小学校",icon:"🏫",cost:500,capacity:10,education:2},
+ highschool:{name:"高校",icon:"🎓",cost:800,capacity:15,education:4},
+ university:{name:"大学",icon:"🏛️",cost:1500,capacity:25,education:7},
+ library:{name:"図書館",icon:"📚",cost:400,capacity:0,education:1},
+ training:{name:"職業訓練所",icon:"🧰",cost:700,capacity:12,education:3}
+};
+
+function defaultEducation(){
+ return {
+  facilities:[],
+  level:1,
+  literacy:50,
+  totalGraduates:0,
+  totalFunding:0,
+  lastReport:"教育実績はまだありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ education:defaultEducation(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function n(v){
+ const value=Number(v);
+ return Number.isFinite(value)?Math.max(0,Math.floor(value)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalizeEducation(source){
+ const e=merge(defaultEducation(),source);
+ if(!Array.isArray(e.facilities))e.facilities=[];
+ e.facilities=e.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ e.level=Math.max(1,n(e.level));
+ e.literacy=Math.min(100,n(e.literacy));
+ e.totalGraduates=n(e.totalGraduates);
+ e.totalFunding=n(e.totalFunding);
+ return e;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.education=normalizeEducation(old.education);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.education=data.education;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){
+ return data.education.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(facilityAt(x,y))return true;
+ if(has(data.buildings,x,y)||has(data.roads,x,y))return true;
+ if(has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&v.x===x&&v.y===y))return true;
+ if(data.housing.facilities.some(v=>v&&v.x===x&&v.y===y))return true;
+ if(Array.isArray(data.industry.sites)&&has(data.industry.sites,x,y))return true;
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const school=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&v.x===x&&v.y===y);
+  const housingFacility=data.housing.facilities.find(v=>v&&v.x===x&&v.y===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=Array.isArray(data.industry.sites)?data.industry.sites.find(v=>v&&v.x===x&&v.y===y):null;
+  tile.className="tile";
+  tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(housingFacility)tile.textContent=housingFacility.type==="park"?"🌳":"🏥";
+  if(school)tile.textContent=TYPES[school.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const e=data.education;
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "教育水準 "+n(e.literacy)+" / 教育Lv."+n(e.level);
+}
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select")msg("学校や教育施設を選択してください。");
+ else msg(TYPES[next].name+"の建設場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const facility=facilityAt(x,y);
+  if(facility)showFacility(facility);
+  else{
+   msg("教育施設はありません。");
+   document.getElementById("details").textContent="座標："+x+","+y;
+  }
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには建設できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const facility={
+  id:"edu_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+  type:type,x:x,y:y,level:1,condition:100
+ };
+ data.education.facilities.push(facility);
+ mode="select";
+ selected={x,y};
+ log(TYPES[type].name+"を建設しました。");
+ msg(TYPES[type].name+"を建設しました。");
+ save();
+ render();
+ showFacility(facility);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML=
+  "<b>"+TYPES[f.type].name+"</b><br>"+
+  "位置："+f.x+","+f.y+"<br>"+
+  "レベル："+n(f.level)+"<br>"+
+  "教育効果："+TYPES[f.type].education*n(f.level)+"<br>"+
+  "<button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.education.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=n(f.level)*350;
+ if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ f.level=n(f.level)+1;
+ log(TYPES[f.type].name+"をレベル"+f.level+"に強化しました。");
+ save();
+ render();
+ showFacility(f);
+}
+function educate(){
+ const e=data.education;
+ const residents=data.housing.residents;
+ if(!Array.isArray(residents)||residents.length===0){
+  msg("教育を受ける住民がいません。V44で住宅を建設して住民を募集してください。");
+  return;
+ }
+ const facilities=e.facilities;
+ const schools=facilities.filter(v=>v.type!=="library");
+ if(schools.length===0){
+  msg("学校を建設してください。");
+  return;
+ }
+ const capacity=schools.reduce((sum,v)=>sum+TYPES[v.type].capacity*n(v.level),0);
+ const count=Math.min(residents.length,capacity);
+ if(count<=0){msg("教育対象者がいません。");return}
+ const cost=count*10;
+ if(n(data.coins)<cost){msg("教育費が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const effect=facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].education*n(v.level);
+ },0);
+ const gain=Math.max(1,Math.floor(effect*count/Math.max(1,residents.length)));
+ e.literacy=Math.min(100,n(e.literacy)+gain);
+ e.totalGraduates+=count;
+ e.lastReport=count+"人が教育を受けました。教育水準+"+gain;
+ residents.forEach((r,index)=>{
+  if(index<count)r.education=Math.min(100,n(r.education)+TYPES.school.education);
+ });
+ log(e.lastReport);
+ msg(e.lastReport);
+ save();
+ render();
+ showReport();
+}
+function collectFunding(){
+ const e=data.education;
+ const amount=e.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].education*n(v.level)*20;
+ },0);
+ if(amount<=0){msg("教育施設がありません。");return}
+ data.coins=n(data.coins)+amount;
+ e.totalFunding=n(e.totalFunding)+amount;
+ log("教育予算 "+amount+"Gを受け取りました。");
+ msg("教育予算 "+amount+"Gを受け取りました。");
+ save();
+ render();
+ showReport();
+}
+function showResidents(){
+ const residents=data.housing.residents;
+ if(!Array.isArray(residents)||residents.length===0){
+  document.getElementById("details").textContent="住民がいません。V44で住民を募集してください。";
+  return;
+ }
+ document.getElementById("details").innerHTML=
+  "<b>住民の教育状況</b><br>"+
+  residents.map(r=>(r.name||"住民")+"："+n(r.education)+"ポイント").join("<br>");
+ msg("住民ごとの教育状況です。");
+}
+function advanceDay(){
+ data.day=n(data.day)+1;
+ const upkeep=data.education.facilities.reduce((sum,v)=>sum+n(v.level)*5,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ log("1日経過。教育施設維持費 "+upkeep+"G");
+ msg("DAY "+data.day+"。教育施設維持費 "+upkeep+"Gを支払いました。");
+ save();
+ render();
+ showReport();
+}
+function showReport(){
+ const e=data.education;
+ const counts={school:0,highschool:0,university:0,library:0,training:0};
+ e.facilities.forEach(v=>{if(counts[v.type]!==undefined)counts[v.type]++});
+ document.getElementById("details").innerHTML=
+  "<b>都市教育レポート</b><br>"+
+  "教育レベル："+n(e.level)+"<br>"+
+  "教育水準："+n(e.literacy)+"/100<br>"+
+  "小学校："+counts.school+"校<br>"+
+  "高校："+counts.highschool+"校<br>"+
+  "大学："+counts.university+"校<br>"+
+  "図書館："+counts.library+"館<br>"+
+  "職業訓練所："+counts.training+"か所<br>"+
+  "累計受講者："+n(e.totalGraduates)+"人<br>"+
+  "累計教育予算："+n(e.totalFunding)+"G<br>"+
+  "住民数："+data.housing.residents.length+"人<br><br>"+
+  e.lastReport;
+ msg("都市教育レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
