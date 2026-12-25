@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V20 — Land & Building Expansion</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif}
+#game{position:fixed;inset:0}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+.top{position:absolute;top:env(safe-area-inset-top,10px);left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start}
+.brand{font-size:13px;font-weight:900;letter-spacing:.18em;color:#f0d69a}
+.sub{font-size:9px;letter-spacing:.13em;color:#c1cddd;margin-top:4px}
+.pill,.ui,.hint{background:#101b2bdc;border:1px solid #c5a86b88;color:#f4e7c8;border-radius:12px}
+.pill{padding:8px 12px;font-size:10px}
+.panel{position:absolute;right:12px;top:62px;display:flex;flex-direction:column;gap:7px;pointer-events:auto}
+.ui{padding:10px 12px;min-width:116px;font-size:11px;text-align:left}
+#joystick{position:absolute;left:20px;bottom:92px;width:112px;height:112px;border-radius:50%;background:#ffffff12;border:1px solid #ffffff55;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:31px;top:31px;width:48px;height:48px;border-radius:50%;background:#d7b97699;border:1px solid #f3d99b;pointer-events:none}
+#bottom{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
+.hint{font-size:10px;line-height:1.6;padding:9px 11px;max-width:52%}
+.controls{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;max-width:150px;pointer-events:auto}
+.action{width:46px;height:46px;border-radius:50%;border:1px solid #e3c47d;background:#17263bdc;color:#fff0c9;font-size:9px;font-weight:800;touch-action:none}
+#buildbar{position:absolute;left:50%;transform:translateX(-50%);bottom:92px;display:none;gap:5px;max-width:calc(100vw - 20px);overflow-x:auto;pointer-events:auto;background:#101b2bef;padding:7px;border:1px solid #c5a86b;border-radius:12px}
+#buildbar button,#landPanel button{background:#263950;color:#fff;border:1px solid #b99a5d;border-radius:8px;padding:9px;font-size:10px;white-space:nowrap}
+#buildbar button.selected{background:#a98b50;color:#101722}
+#landPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 36px));padding:17px;background:#101b2bf5;border:1px solid #d2b36d;border-radius:15px;display:none;pointer-events:auto}
+#landPanel h3{margin:0 0 8px;color:#f0d69a;font-size:16px}
+#landPanel p{font-size:11px;line-height:1.7;color:#c9d4e0}
+#landPanel button{width:100%;margin-top:7px}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:10px 16px;background:#101b2bf0;border:1px solid #d5b66f;border-radius:18px;font-size:11px;opacity:0;transition:opacity .2s;white-space:nowrap}
+.show{opacity:1!important}
+#modal{position:absolute;inset:0;background:#07101dcc;display:flex;align-items:center;justify-content:center;padding:22px;pointer-events:auto}
+.card{max-width:430px;width:100%;padding:24px;border-radius:20px;background:linear-gradient(145deg,#243951,#101b2b);border:1px solid #d2b36d}
+.card h1{font-size:23px;letter-spacing:.14em;color:#f0d69a;margin:0}
+.card p{font-size:12px;line-height:1.8;color:#d0dae7}
+.card button{width:100%;border:0;border-radius:11px;padding:14px;background:#d2b36d;color:#101722;font-weight:900;font-size:14px}
+#inventory{position:absolute;right:12px;top:62px;width:190px;padding:12px;background:#101b2bf2;border:1px solid #c5a86b;border-radius:14px;display:none;pointer-events:auto;font-size:11px;line-height:1.8}
+#inventory button{width:100%;margin-top:7px;background:#263950;color:#fff;border:1px solid #b99a5d;border-radius:8px;padding:9px}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+<div class="top">
+<div><div class="brand">ZENVARX WORLD</div><div class="sub">A LIVING CONTINENT · LAND EXPANSION · V20</div></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px">
+<div class="pill" id="coords">DAY 01 · 08:00</div>
+<div class="pill" id="townStats">土地 0区画 · 建築 0</div>
+</div>
+</div>
+<div class="panel">
+<button class="ui" id="claimBtn">▣ 土地を取得</button>
+<button class="ui" id="landInfoBtn">▤ 土地情報</button>
+<button class="ui" id="buildBtn">＋ 建築モード</button>
+<button class="ui" id="rotateBtn">↻ 90°回転</button>
+<button class="ui" id="confirmBtn">✓ 建築を確定</button>
+<button class="ui" id="cancelBtn">× 配置キャンセル</button>
+<button class="ui" id="runBtn">走る：OFF</button>
+<button class="ui" id="timeBtn">☼ 昼 / 夜</button>
+<button class="ui" id="saveBtn">▣ 保存</button>
+<button class="ui" id="bagBtn">🎒 バッグ</button>
+</div>
+<div id="joystick"><div id="stick"></div></div>
+<div id="buildbar">
+<button data-kind="home">住宅</button>
+<button data-kind="shop">店舗</button>
+<button data-kind="work">工房</button>
+<button data-kind="park">広場</button>
+<button data-kind="road">道路</button>
+</div>
+<div id="landPanel">
+<h3>取得土地の情報</h3>
+<p id="landDetails">現在地の区画情報</p>
+<button id="closeLand">閉じる</button>
+</div>
+<div id="inventory">
+<b>🎒 所持品</b>
+<div id="coinStock">コイン：0</div>
+<div id="resourceStock">木材：0 ／ 石材：0</div>
+<button id="closeBag">閉じる</button>
+</div>
+<div id="bottom">
+<div class="hint" id="hint">土地を取得して、自分の街を作ろう。</div>
+<div class="controls">
+<button class="action" id="gather">集める</button>
+<button class="action" id="jump">JUMP</button>
+<button class="action" id="place">配置</button>
+</div>
+</div>
+<div id="toast"></div>
+<div id="modal"><div class="card">
+<h1>ZENVARX WORLD V20</h1>
+<p>土地を取得し、所有区画を管理しながら街を発展させよう。</p>
+<p>40m区画・所有地表示・建築プレビュー・回転配置・土地情報。</p>
+<button id="start">大陸に入る</button>
+</div></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const $=s=>document.querySelector(s);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9dbbd1);
+scene.fog=new THREE.Fog(0x9dbbd1,260,1050);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,2600);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+$('#game').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdcecff,0x4a5946,1.65));
+const sun=new THREE.DirectionalLight(0xffe5bd,2.6);
+sun.position.set(-260,430,210);sun.castShadow=true;scene.add(sun);
+const mat=(c,r=.9,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const grass=mat(0x526f50);
+const waterMat=new THREE.MeshStandardMaterial({color:0x438fae,roughness:.19,metalness:.18,transparent:true,opacity:.88});
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function ridge(x,z,cx,cz,sx,sz,h){
+let q=Math.sqrt(((x-cx)/sx)**2+((z-cz)/sz)**2);
+return h*Math.exp(-q*q*1.7);
+}
+function riverZ(x){return 72*Math.sin(x/185)+24*Math.sin(x/78)-8}
+function heightAt(x,z){
+let edge=Math.max(Math.abs(x),Math.abs(z));
+let h=2.2*Math.sin(x*.009)*Math.cos(z*.011)+1.5*Math.sin((x+z)*.018);
+h+=ridge(x,z,-260,-230,180,240,105);
+h+=ridge(x,z,220,-320,230,190,145);
+h+=ridge(x,z,360,230,210,260,92);
+h+=ridge(x,z,-420,270,210,170,75);
+h-=22*Math.exp(-((Math.abs(z-riverZ(x))/34)**2));
+h-=7*Math.exp(-((Math.abs(z-riverZ(x))/72)**2));
+h+=Math.max(0,edge-480)*.035;
+return h;
+}
+const terrainGeo=new THREE.PlaneGeometry(1200,1200,180,180);
+terrainGeo.rotateX(-Math.PI/2);
+const pos=terrainGeo.attributes.position;
+for(let i=0;i<pos.count;i++){
+let x=pos.getX(i),z=pos.getZ(i);pos.setY(i,heightAt(x,z));
+}
+terrainGeo.computeVertexNormals();
+const terrain=new THREE.Mesh(terrainGeo,grass);
+terrain.receiveShadow=true;scene.add(terrain);
+const waterGeo=new THREE.PlaneGeometry(1200,14,300,2);
+waterGeo.rotateX(-Math.PI/2);
+const water=new THREE.Mesh(waterGeo,waterMat);
+water.position.y=1;scene.add(water);
+
+const trunkMat=mat(0x594331),leafMat=mat(0x31583c);
+const treeGeo=new THREE.ConeGeometry(3.2,8,7);
+const trunkGeo=new THREE.CylinderGeometry(.35,.5,5,7);
+let seed=91827;
+function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+const trees=[];
+for(let i=0;i<1000;i++){
+let x=(rnd()-.5)*1120,z=(rnd()-.5)*1120;
+if(Math.abs(x)<100&&Math.abs(z)<100)continue;
+if(Math.abs(z-riverZ(x))<18)continue;
+let g=new THREE.Group();
+let trunk=new THREE.Mesh(trunkGeo,trunkMat);trunk.position.y=2.5;g.add(trunk);
+let crown=new THREE.Mesh(treeGeo,leafMat);crown.position.y=7;g.add(crown);
+g.position.set(x,heightAt(x,z),z);scene.add(g);trees.push({x,z});
+}
+const avatar=new THREE.Group();scene.add(avatar);
+const skin=mat(0xc99570),jacket=mat(0x344b61),pants=mat(0x242d3a);
+function mesh(geo,m,parent,x,y,z){
+let o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;parent.add(o);return o;
+}
+mesh(new THREE.CapsuleGeometry(.31,.24,4,10),pants,avatar,0,1.02,0);
+mesh(new THREE.CapsuleGeometry(.43,.68,5,12),jacket,avatar,0,1.78,0);
+mesh(new THREE.SphereGeometry(.29,20,16),skin,avatar,0,2.68,0);
+
+const PARCEL_SIZE=40;
+const ownedParcels=new Set();
+const parcelMeshes=new Map();
+const structures=[];
+let wood=0,stone=0,coins=0;
+function parcelKey(x,z){return Math.floor(x/PARCEL_SIZE)+','+Math.floor(z/PARCEL_SIZE)}
+function parcelCenter(key){
+const a=key.split(',').map(Number);
+return{x:(a[0]+.5)*PARCEL_SIZE,z:(a[1]+.5)*PARCEL_SIZE};
+}
+function drawParcel(key){
+if(parcelMeshes.has(key))return;
+const p=parcelCenter(key);
+const pts=[[-20,0,-20],[20,0,-20],[20,0,20],[-20,0,20]].map(v=>new THREE.Vector3(...v));
+const outline=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xe5c477,transparent:true,opacity:.95}));
+outline.position.set(p.x,heightAt(p.x,p.z)+.35,p.z);
+scene.add(outline);parcelMeshes.set(key,outline);
+}
+function toast(t){
+const e=$('#toast');e.textContent=t;e.classList.add('show');
+clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1900);
+}
+function updateTownStats(){
+$('#townStats').textContent=`土地 ${ownedParcels.size}区画 · 建築 ${structures.length}`;
+}
+function claimLand(){
+const key=parcelKey(avatar.position.x,avatar.position.z);
+if(ownedParcels.has(key)){toast('この土地は取得済みです');return}
+const p=parcelCenter(key);
+if(Math.abs(p.x)>560||Math.abs(p.z)>560||Math.abs(p.z-riverZ(p.x))<24){
+toast('この区画は取得できません');return;
+}
+ownedParcels.add(key);drawParcel(key);updateTownStats();save(false);toast('土地を取得しました');
+}
+$('#claimBtn').onclick=claimLand;
+function canBuildAt(x,z){
+if(!ownedParcels.has(parcelKey(x,z)))return false;
+if(Math.abs(z-riverZ(x))<17)return false;
+for(const t of trees)if(Math.hypot(x-t.x,z-t.z)<8)return false;
+for(const b of structures)if(Math.hypot(x-b.x,z-b.z)<12)return false;
+return true;
+}
+function createBuilding(kind){
+const g=new THREE.Group();
+if(kind==='road'){
+mesh(new THREE.BoxGeometry(5.8,.22,15),mat(0x353d42),g,0,.12,0);
+}else if(kind==='park'){
+mesh(new THREE.CylinderGeometry(8,8,.5,24),mat(0x78966b),g,0,.25,0);
+}else{
+const w=kind==='home'?8:9,h=kind==='home'?7:6;
+mesh(new THREE.BoxGeometry(w,h,8),mat(kind==='shop'?0xe1d0a9:0xc8b89b),g,0,h/2,0);
+mesh(new THREE.BoxGeometry(w+1,.55,9),mat(0x384653),g,0,h+.25,0);
+}
+return g;
+}
+function build(kind,x,z,rotation=0){
+const g=createBuilding(kind);
+g.position.set(x,heightAt(x,z),z);g.rotation.y=rotation;scene.add(g);
+structures.push({kind,x,z,rotation,group:g});updateTownStats();
+}
+
+let yaw=0,viewYaw=0,viewPitch=.62,run=false,buildMode=false;
+let selectedKind='home',rotation=0,preview=null,previewValid=false,previewX=0,previewZ=0;
+let jumpV=0,onGround=true,dayTime=8,day=1,night=false;
+let move={x:0,y:0},keys={};
+avatar.position.set(-28,heightAt(-28,90)+.08,90);
+
+function createPreview(){
+if(preview)scene.remove(preview);
+preview=createBuilding(selectedKind);
+preview.traverse(o=>{
+if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.58;o.material.depthWrite=false}
+});
+scene.add(preview);
+}
+function updatePreview(){
+if(!buildMode||!preview)return;
+previewX=Math.round((avatar.position.x+Math.sin(viewYaw)*18)/2)*2;
+previewZ=Math.round((avatar.position.z+Math.cos(viewYaw)*18)/2)*2;
+preview.position.set(previewX,heightAt(previewX,previewZ),previewZ);
+preview.rotation.y=rotation;
+previewValid=canBuildAt(previewX,previewZ);
+preview.traverse(o=>{if(o.isMesh)o.material.color.setHex(previewValid?0x8dff9c:0xff6666)});
+}
+function setBuild(v){
+buildMode=v;$('#buildbar').style.display=v?'flex':'none';
+if(v){createPreview();$('#hint').textContent='緑色のプレビューは配置可能。赤色は配置不可。'}
+else{if(preview){scene.remove(preview);preview=null}$('#hint').textContent='土地を取得して、自分の街を作ろう。'}
+}
+$('#buildBtn').onclick=()=>setBuild(!buildMode);
+$('#cancelBtn').onclick=()=>setBuild(false);
+$('#rotateBtn').onclick=()=>{rotation=(rotation+Math.PI/2)%(Math.PI*2);toast('90度回転')};
+document.querySelectorAll('[data-kind]').forEach(b=>{
+b.onclick=()=>{
+selectedKind=b.dataset.kind;
+document.querySelectorAll('[data-kind]').forEach(x=>x.classList.remove('selected'));
+b.classList.add('selected');
+if(buildMode)createPreview();
+toast(b.textContent+'を選択');
+};
+});
+function confirmBuilding(){
+if(!buildMode||!preview)return;
+updatePreview();
+if(!previewValid){toast('所有地内の配置可能な場所を選んでください');return}
+build(selectedKind,previewX,previewZ,rotation);
+save(false);toast('建築しました');
+}
+$('#confirmBtn').onclick=confirmBuilding;
+$('#place').onclick=confirmBuilding;
+
+function showLandInfo(){
+const key=parcelKey(avatar.position.x,avatar.position.z);
+const p=parcelCenter(key);
+const owned=ownedParcels.has(key);
+const count=structures.filter(s=>parcelKey(s.x,s.z)===key).length;
+$('#landDetails').textContent=`区画番号：${key} ／ 中心座標：${p.x}, ${p.z} ／ 状態：${owned?'取得済み':'未取得'} ／ 建築物：${count}件`;
+$('#landPanel').style.display='block';
+}
+$('#landInfoBtn').onclick=showLandInfo;
+$('#closeLand').onclick=()=>$('#landPanel').style.display='none';
+
+function save(show=true){
+localStorage.setItem('zenvarx-continent-v2',JSON.stringify({
+ownedParcels:[...ownedParcels],
+structures:structures.map(s=>({kind:s.kind,x:s.x,z:s.z,rotation:s.rotation||0})),
+player:{x:avatar.position.x,z:avatar.position.z},
+wood,stone,coins
+}));
+if(show)toast('ワールドデータを保存しました');
+}
+function load(){
+try{
+const d=JSON.parse(localStorage.getItem('zenvarx-continent-v2')||'null');
+if(!d)return;
+(d.ownedParcels||[]).forEach(k=>{ownedParcels.add(k);drawParcel(k)});
+(d.structures||[]).forEach(s=>build(s.kind,s.x,s.z,s.rotation||0));
+if(d.player)avatar.position.set(d.player.x,heightAt(d.player.x,d.player.z)+.08,d.player.z);
+wood=d.wood||0;stone=d.stone||0;coins=d.coins||0;
+updateTownStats();updateInventory();
+}catch(e){console.warn(e)}
+}
+function updateInventory(){
+$('#coinStock').textContent='コイン：'+coins;
+$('#resourceStock').textContent='木材：'+wood+' ／ 石材：'+stone;
+}
+$('#saveBtn').onclick=()=>save();
+$('#start').onclick=()=>{$('#modal').style.display='none';load()};
+$('#bagBtn').onclick=()=>{$('#inventory').style.display='block';updateInventory()};
+$('#closeBag').onclick=()=>$('#inventory').style.display='none';
+$('#jump').onclick=()=>{if(onGround){jumpV=8.5;onGround=false}};
+$('#runBtn').onclick=()=>{run=!run;$('#runBtn').textContent='走る：'+(run?'ON':'OFF')};
+$('#timeBtn').onclick=()=>{
+night=!night;
+scene.background.setHex(night?0x111c32:0x9dbbd1);
+scene.fog.color.setHex(night?0x111c32:0x9dbbd1);
+sun.intensity=night?.32:2.6;
+toast(night?'夜景モード':'昼景モード');
+};
+
+let gatherCooldown=0;
+$('#gather').onclick=()=>{
+if(gatherCooldown>0)return;
+let near=trees.some(t=>Math.hypot(avatar.position.x-t.x,avatar.position.z-t.z)<12);
+if(near){wood++;gatherCooldown=1;updateInventory();save(false);toast('木材を1個集めました')}
+else toast('木の近くで採集できます');
+};
+
+const joy=$('#joystick'),stick=$('#stick');
+let joyId=null;
+function joyMove(e){
+const r=joy.getBoundingClientRect();
+let dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
+let l=Math.hypot(dx,dy),m=Math.min(36,l);
+move.x=l?dx/l*m/36:0;move.y=l?dy/l*m/36:0;
+stick.style.transform=`translate(${move.x*35}px,${move.y*35}px)`;
+}
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);joyMove(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e)});
+function joyEnd(){joyId=null;move.x=move.y=0;stick.style.transform=''}
+joy.addEventListener('pointerup',joyEnd);
+joy.addEventListener('pointercancel',joyEnd);
+
+renderer.domElement.style.touchAction='none';
+let lookPointer=null,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{
+if(e.clientX<innerWidth*.38)return;
+lookPointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;
+renderer.domElement.setPointerCapture(lookPointer);
+});
+renderer.domElement.addEventListener('pointermove',e=>{
+if(e.pointerId!==lookPointer)return;
+let dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+viewYaw-=dx*.006;viewPitch=clamp(viewPitch+dy*.004,.18,1.12);
+});
+function endLook(e){if(e.pointerId===lookPointer)lookPointer=null}
+renderer.domElement.addEventListener('pointerup',endLook);
+renderer.domElement.addEventListener('pointercancel',endLook);
+addEventListener('keydown',e=>{
+keys[e.key.toLowerCase()]=true;
+if(e.key.toLowerCase()==='r')$('#rotateBtn').click();
+if(e.key==='Enter')confirmBuilding();
+if(e.key==='Escape')setBuild(false);
+});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+let last=performance.now();
+function animate(now){
+requestAnimationFrame(animate);
+const dt=Math.min((now-last)/1000,.04);last=now;
+let f=move.y+(keys.w||keys.arrowup?-1:0)+(keys.s||keys.arrowdown?1:0);
+let s=move.x+(keys.d||keys.arrowright?1:0)+(keys.a||keys.arrowleft?-1:0);
+let len=Math.hypot(f,s);
+if(len>.08){f/=Math.max(1,len);s/=Math.max(1,len);yaw=viewYaw+Math.atan2(s,-f)}
+const speed=run?11.5:5.2;
+avatar.position.x=clamp(avatar.position.x+Math.sin(yaw)*f*speed*dt,-580,580);
+avatar.position.z=clamp(avatar.position.z+Math.cos(yaw)*f*speed*dt,-580,580);
+const ground=heightAt(avatar.position.x,avatar.position.z);
+if(!onGround){
+jumpV-=20*dt;avatar.position.y+=jumpV*dt;
+if(avatar.position.y<=ground+.08){avatar.position.y=ground+.08;jumpV=0;onGround=true}
+}else avatar.position.y=ground+.08;
+avatar.rotation.y=yaw;
+if(buildMode)updatePreview();
+const target=new THREE.Vector3(avatar.position.x,avatar.position.y+1.4,avatar.position.z);
+const horizontal=13*Math.cos(viewPitch);
+const follow=new THREE.Vector3(
+avatar.position.x-Math.sin(viewYaw)*horizontal,
+avatar.position.y+13*Math.sin(viewPitch),
+avatar.position.z-Math.cos(viewYaw)*horizontal
+);
+camera.position.lerp(follow,1-Math.pow(.001,dt));camera.lookAt(target);
+dayTime+=dt*.12;
+if(dayTime>=24){dayTime=0;day++}
+$('#coords').textContent=`DAY ${String(day).padStart(2,'0')} · ${String(Math.floor(dayTime)).padStart(2,'0')}:${String(Math.floor(dayTime%1*60)).padStart(2,'0')}`;
+gatherCooldown=Math.max(0,gatherCooldown-dt);
+renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+addEventListener('resize',()=>{
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
