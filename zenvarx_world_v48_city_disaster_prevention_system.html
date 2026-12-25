@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V48 — Disaster Prevention</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V48</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市防災・災害対策システム</h3>
+<div id="message">防災施設を整備して災害から街を守ろう。</div>
+<div class="buttons">
+<button onclick="setMode('shelter')">🏕️ 避難所 500G</button>
+<button onclick="setMode('tower')">📡 防災タワー 800G</button>
+<button onclick="setMode('dam')">🌊 防潮施設 1000G</button>
+<button onclick="setMode('fire')">🚒 消防署 900G</button>
+<button onclick="setMode('warehouse')">📦 防災倉庫 400G</button>
+<button onclick="setMode('sensor')">📡 災害センサー 250G</button>
+<button onclick="stockSupplies()">備蓄を補充</button>
+<button onclick="runDrill()">避難訓練</button>
+<button onclick="respondDisaster()">災害に対応</button>
+<button onclick="upgradeSelected()">施設を強化</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showReport()">防災レポート</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ shelter:{name:"避難所",icon:"🏕️",cost:500,power:12},
+ tower:{name:"防災タワー",icon:"📡",cost:800,power:16},
+ dam:{name:"防潮施設",icon:"🌊",cost:1000,power:18},
+ fire:{name:"消防署",icon:"🚒",cost:900,power:15},
+ warehouse:{name:"防災倉庫",icon:"📦",cost:400,power:8},
+ sensor:{name:"災害センサー",icon:"📡",cost:250,power:6}
+};
+
+function defaults(){
+ return {
+  facilities:[],
+  level:1,
+  safety:60,
+  supplies:50,
+  preparedness:20,
+  incidents:0,
+  resolved:0,
+  drills:0,
+  totalFunding:0,
+  lastReport:"防災活動はまだありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ disaster:defaults(),
+ housing:{homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},
+ buildings:[],
+ roads:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function n(v){
+ const x=Number(v);
+ return Number.isFinite(x)?Math.max(0,Math.floor(x)):0;
+}
+function msg(v){document.getElementById("message").textContent=v}
+function log(v){
+ logs.unshift("DAY "+n(data.day)+"："+v);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+function normalize(source){
+ const d=merge(defaults(),source);
+ if(!Array.isArray(d.facilities))d.facilities=[];
+ d.facilities=d.facilities.filter(v=>v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y)));
+ d.facilities.forEach(v=>{
+  v.x=Number(v.x);
+  v.y=Number(v.y);
+  v.level=Math.max(1,n(v.level));
+  v.condition=Math.min(100,n(v.condition===undefined?100:v.condition));
+ });
+ d.level=Math.max(1,n(d.level));
+ d.safety=Math.min(100,n(d.safety));
+ d.supplies=n(d.supplies);
+ d.preparedness=Math.min(100,n(d.preparedness));
+ d.incidents=n(d.incidents);
+ d.resolved=n(d.resolved);
+ d.drills=n(d.drills);
+ d.totalFunding=n(d.totalFunding);
+ return d;
+}
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.disaster=normalize(old.disaster);
+  data.housing=merge({homes:[],residents:[],facilities:[],happiness:60,population:0,totalRent:0,level:1},data.housing);
+  if(!Array.isArray(data.housing.homes))data.housing.homes=[];
+  if(!Array.isArray(data.housing.residents))data.housing.residents=[];
+  if(!Array.isArray(data.housing.facilities))data.housing.facilities=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  if(!Array.isArray(data.roads))data.roads=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){msg("保存データを読み込めませんでした。")}
+}
+function save(){
+ try{
+  let old={};
+  try{old=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){}
+  const next=merge(old,data);
+  next.disaster=data.disaster;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){msg("保存に失敗しました。");return false}
+}
+function facilityAt(x,y){
+ return data.disaster.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+function occupied(x,y){
+ if(facilityAt(x,y))return true;
+ if(has(data.buildings,x,y)||has(data.roads,x,y))return true;
+ if(has(data.environment.trees,x,y)||has(data.environment.parks,x,y))return true;
+ if(data.housing.homes.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(data.housing.facilities.some(v=>v&&Number(v.x)===x&&Number(v.y)===y))return true;
+ if(has(data.industry.sites,x,y))return true;
+ for(const key of ["education","healthcare","security"]){
+  const list=data[key]&&data[key].facilities;
+  if(Array.isArray(list)&&has(list,x,y))return true;
+ }
+ return false;
+}
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x),y=Number(tile.dataset.y);
+  const f=facilityAt(x,y);
+  const home=data.housing.homes.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const hf=data.housing.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const road=has(data.roads,x,y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+  const industry=data.industry.sites.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const education=data.education&&data.education.facilities&&data.education.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const medical=data.healthcare&&data.healthcare.facilities&&data.healthcare.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const security=data.security&&data.security.facilities&&data.security.facilities.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  tile.className="tile";
+  tile.textContent="";
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━"}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(industry)tile.textContent=({factory:"🏭",farm:"🌾",warehouse:"📦",power:"⚡",mine:"⛏️"})[industry.type]||"🏭";
+  if(home)tile.textContent=({house:"🏠",apartment:"🏢",condo:"🏬"})[home.type]||"🏠";
+  if(hf)tile.textContent=hf.type==="park"?"🌳":"🏥";
+  if(education)tile.textContent=({school:"🏫",highschool:"🎓",university:"🏛️",library:"📚",training:"🧰"})[education.type]||"🏫";
+  if(medical)tile.textContent=({hospital:"🏥",clinic:"🩺",pharmacy:"💊",care:"🧑‍🦽",wellness:"💪"})[medical.type]||"🏥";
+  if(security)tile.textContent=({police:"🚓",station:"👮",camera:"📹",light:"💡",guard:"🛡️",patrol:"🚨"})[security.type]||"🚓";
+  if(f)tile.textContent=TYPES[f.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+function updateStats(){
+ const d=data.disaster;
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "防災力 "+n(d.preparedness)+"/100";
+}
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select")msg("防災施設を選択してください。");
+ else msg(TYPES[next].name+"の設置場所を選択。費用："+TYPES[next].cost+"G");
+ render();
+}
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const f=facilityAt(x,y);
+  if(f)showFacility(f);
+  else{msg("防災施設はありません。");document.getElementById("details").textContent="座標："+x+","+y}
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+function build(type,x,y){
+ if(occupied(x,y)){msg("ここには設置できません。");return}
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){msg("資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ const f={id:"dis_"+Date.now()+"_"+Math.floor(Math.random()*10000),type,x,y,level:1,condition:100};
+ data.disaster.facilities.push(f);
+ mode="select";
+ selected={x,y};
+ log(TYPES[type].name+"を設置しました。");
+ msg(TYPES[type].name+"を設置しました。");
+ save();render();showFacility(f);
+}
+function showFacility(f){
+ document.getElementById("details").innerHTML=
+  "<b>"+TYPES[f.type].name+"</b><br>"+
+  "位置："+f.x+","+f.y+"<br>"+
+  "レベル："+n(f.level)+"<br>"+
+  "設備状態："+n(f.condition)+"%<br>"+
+  "防災効果："+TYPES[f.type].power*n(f.level)+"<br>"+
+  "<button onclick=\"upgradeFacility('"+f.id+"')\">施設を強化</button>";
+ msg(TYPES[f.type].name+"を選択中です。");
+}
+function upgradeFacility(id){
+ const f=data.disaster.facilities.find(v=>v.id===id);
+ if(!f)return;
+ const cost=n(f.level)*350;
+ if(n(data.coins)<cost){msg("強化資金が足りません。必要："+cost+"G");return}
+ data.coins-=cost;
+ f.level++;
+ f.condition=100;
+ log(TYPES[f.type].name+"を強化しました。");
+ save();render();showFacility(f);
+}
+function upgradeSelected(){
+ if(!selected){msg("先に防災施設を選択してください。");return}
+ const f=facilityAt(selected.x,selected.y);
+ if(!f){msg("選択場所に防災施設がありません。");return}
+ upgradeFacility(f.id);
+}
+function power(){
+ let p=data.disaster.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].power*n(v.level)*(n(v.condition)/100);
+ },0);
+ return p;
+}
+function stockSupplies(){
+ const d=data.disaster;
+ const cost=200;
+ if(n(data.coins)<cost){msg("備蓄補充には200G必要です。");return}
+ data.coins-=cost;
+ d.supplies+=30;
+ d.preparedness=Math.min(100,d.preparedness+5);
+ log("防災備蓄を30追加しました。");
+ msg("備蓄を30追加しました。");
+ save();render();showReport();
+}
+function runDrill(){
+ const d=data.disaster;
+ if(!d.facilities.some(v=>v.type==="shelter"||v.type==="tower")){
+  msg("避難所または防災タワーが必要です。");return;
+ }
+ if(n(data.coins)<100){msg("避難訓練には100G必要です。");return}
+ data.coins-=100;
+ const gain=Math.max(2,Math.min(15,Math.floor(power()/5)+2));
+ d.preparedness=Math.min(100,d.preparedness+gain);
+ d.safety=Math.min(100,n(d.safety)+2);
+ d.drills++;
+ log("避難訓練を実施。防災力+"+gain);
+ msg("避難訓練完了。防災力+"+gain);
+ save();render();showReport();
+}
+function respondDisaster(){
+ const d=data.disaster;
+ if(d.incidents<=d.resolved){msg("現在、対応が必要な災害はありません。");return}
+ if(d.supplies<10){msg("備蓄が不足しています。先に備蓄を補充してください。");return}
+ if(!d.facilities.some(v=>["fire","shelter","warehouse"].includes(v.type))){
+  msg("消防署・避難所・防災倉庫が必要です。");return;
+ }
+ const cost=200;
+ if(n(data.coins)<cost){msg("災害対応費200Gが必要です。");return}
+ data.coins-=cost;
+ d.supplies-=10;
+ d.resolved++;
+ d.preparedness=Math.min(100,d.preparedness+3);
+ d.safety=Math.min(100,n(d.safety)+3);
+ log("災害対応が完了しました。");
+ msg("災害対応完了。被害の拡大を防ぎました。");
+ save();render();showReport();
+}
+function advanceDay(){
+ const d=data.disaster;
+ data.day++;
+ const upkeep=d.facilities.reduce((sum,v)=>sum+n(v.level)*5,0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ d.facilities.forEach(v=>v.condition=Math.max(0,n(v.condition)-1));
+ const risk=Math.max(0,10-Math.floor(power()/12)-Math.floor(d.preparedness/25));
+ if(risk>0){
+  d.incidents++;
+  d.preparedness=Math.max(0,d.preparedness-2);
+  d.safety=Math.max(0,n(d.safety)-Math.ceil(risk/2));
+  log("災害警戒レベル上昇。");
+  msg("災害警戒が発生しました。防災体制を強化してください。");
+ }else{
+  d.preparedness=Math.min(100,d.preparedness+1);
+  msg("DAY "+data.day+"。防災体制は安定しています。");
+ }
+ save();render();showReport();
+}
+function collectFunding(){
+ const amount=data.disaster.facilities.reduce((sum,v)=>{
+  return sum+TYPES[v.type].power*n(v.level)*8;
+ },0);
+ if(amount<=0){msg("防災施設がありません。");return}
+ data.coins+=amount;
+ data.disaster.totalFunding+=amount;
+ log("防災予算 "+amount+"Gを受け取りました。");
+ msg("防災予算 "+amount+"Gを受け取りました。");
+ save();render();showReport();
+}
+function showReport(){
+ const d=data.disaster;
+ const counts={shelter:0,tower:0,dam:0,fire:0,warehouse:0,sensor:0};
+ d.facilities.forEach(v=>{if(counts[v.type]!==undefined)counts[v.type]++});
+ document.getElementById("details").innerHTML=
+  "<b>都市防災レポート</b><br>"+
+  "防災力："+n(d.preparedness)+"/100<br>"+
+  "防災施設効果："+Math.floor(power())+"<br>"+
+  "避難所："+counts.shelter+"<br>"+
+  "防災タワー："+counts.tower+"<br>"+
+  "防潮施設："+counts.dam+"<br>"+
+  "消防署："+counts.fire+"<br>"+
+  "防災倉庫："+counts.warehouse+"<br>"+
+  "災害センサー："+counts.sensor+"<br>"+
+  "備蓄量："+n(d.supplies)+"<br>"+
+  "発生災害："+n(d.incidents)+"件<br>"+
+  "対応完了："+n(d.resolved)+"件<br>"+
+  "避難訓練："+n(d.drills)+"回<br>"+
+  "防災予算累計："+n(d.totalFunding)+"G";
+ msg("都市防災レポートを表示しました。");
+}
+load();
+createWorld();
+showReport();
+</script>
+</body>
+</html>
