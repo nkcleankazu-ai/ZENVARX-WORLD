@@ -1,0 +1,215 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V40 — City Environment System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eef5ff;font-family:system-ui,sans-serif}
+header{height:54px;background:#17283c;padding:9px 13px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{text-align:right;font-size:11px;color:#d2e3f4}
+main{height:calc(100dvh - 54px);display:flex;flex-direction:column}
+#world{flex:1;overflow:auto;padding:12px;background:#477c55}
+#map{width:780px;height:780px;margin:auto;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#304b3a;padding:3px}
+.tile{background:#6a9b65;border:1px solid #80aa76;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:19px;position:relative}
+.tile.road{background:#454d56}
+.tile.building{background:#927d60}
+.tile.selected{outline:3px solid #ffe36c;z-index:2}
+#panel{background:#17283c;padding:10px;border-top:1px solid #40566c;max-height:43%;overflow:auto}
+h3{font-size:13px;margin:0 0 8px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{background:#263e56;border:1px solid #526b83;color:white;border-radius:7px;padding:10px 4px;font-size:11px;min-height:40px}
+button.active{background:#a97824;border-color:#ffd36a}
+#info{font-size:11px;line-height:1.6;color:#d2e1ef;margin-top:8px}
+#log{font-size:10px;line-height:1.6;color:#a9c6dc;margin-top:6px}
+@media(min-width:700px){#panel{max-height:250px}.buttons{grid-template-columns:repeat(8,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD V40</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"><div id="map"></div></div>
+<section id="panel">
+<h3>都市環境・自然保護センター</h3>
+<div class="buttons">
+<button id="treeBtn">植樹</button>
+<button id="parkBtn">公園整備</button>
+<button id="cleanBtn">ごみ清掃</button>
+<button id="waterBtn">水質改善</button>
+<button id="solarBtn">太陽光発電</button>
+<button id="recycleBtn">リサイクル</button>
+<button id="inspectBtn">環境調査</button>
+<button id="saveBtn">保存</button>
+</div>
+<div id="info">緑と自然を守り、環境に優しい都市を作ろう。マップの空き地を選んで整備できます。</div>
+<div id="log">環境保護センター稼働中。</div>
+</section>
+</main>
+<script>
+(()=>{
+"use strict";
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const map=document.getElementById("map");
+const stats=document.getElementById("stats");
+const info=document.getElementById("info");
+const log=document.getElementById("log");
+let data={
+money:1000,buildings:[],roads:[],stops:[],routes:[],buses:[],
+emergency:[],incidents:[],population:0,
+environment:{
+trees:[],parks:[],cleaned:[],waterQuality:50,
+renewableEnergy:0,recycled:0,score:50
+},
+selected:null,mode:"tree"
+};
+let messages=[];
+function say(t){
+ messages.unshift("・"+t);
+ messages=messages.slice(0,5);
+ log.innerHTML=messages.join("<br>");
+}
+function update(){
+ const e=data.environment;
+ stats.textContent="資金 "+data.money+"G｜環境 "+e.score+"点｜水質 "+e.waterQuality+"点";
+}
+function has(list,x,y){return list.some(v=>v.x===x&&v.y===y)}
+function occupied(x,y){
+ return data.buildings.some(v=>v.x===x&&v.y===y)||
+ data.emergency.some(v=>v.x===x&&v.y===y)||
+ data.roads.some(v=>v.x===x&&v.y===y)||
+ data.stops.some(v=>v.x===x&&v.y===y);
+}
+function iconAt(x,y){
+ const e=data.environment;
+ if(has(e.trees,x,y))return "🌳";
+ if(has(e.parks,x,y))return "🌲";
+ if(has(e.cleaned,x,y))return "✨";
+ const emergency=data.emergency.find(v=>v.x===x&&v.y===y);
+ if(emergency)return emergency.icon||"🏥";
+ const b=data.buildings.find(v=>v.x===x&&v.y===y);
+ if(b)return b.icon||"🏠";
+ if(has(data.stops,x,y))return "🚏";
+ if(has(data.roads,x,y))return "🛣️";
+ return "";
+}
+function draw(){
+ map.innerHTML="";
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const el=document.createElement("div");
+   el.className="tile";
+   if(has(data.roads,x,y))el.classList.add("road");
+   if(data.buildings.some(v=>v.x===x&&v.y===y))el.classList.add("building");
+   if(data.selected&&data.selected.x===x&&data.selected.y===y)el.classList.add("selected");
+   el.textContent=iconAt(x,y);
+   el.addEventListener("click",()=>tap(x,y));
+   map.appendChild(el);
+  }
+ }
+ update();
+}
+function pay(n){
+ if(data.money<n){say("資金が不足しています");return false}
+ data.money-=n;return true;
+}
+function addPoint(list,x,y){
+ if(!has(list,x,y))list.push({x,y});
+}
+function tap(x,y){
+ data.selected={x,y};
+ const e=data.environment;
+ if(data.mode==="inspect"){
+  say("環境調査：緑化 "+e.trees.length+"本、公園 "+e.parks.length+"か所、再生エネルギー "+e.renewableEnergy+"。");
+  draw();return;
+ }
+ if(occupied(x,y)||has(e.trees,x,y)||has(e.parks,x,y)){
+  say("この場所には整備できません");draw();return;
+ }
+ if(data.mode==="tree"){
+  if(!pay(50))return;
+  addPoint(e.trees,x,y);
+  e.score=Math.min(100,e.score+2);
+  say("植樹しました。環境スコアが上昇しました");
+ }else if(data.mode==="park"){
+  if(!pay(200))return;
+  addPoint(e.parks,x,y);
+  e.score=Math.min(100,e.score+5);
+  say("公園を整備しました");
+ }else if(data.mode==="clean"){
+  if(!pay(30))return;
+  addPoint(e.cleaned,x,y);
+  e.score=Math.min(100,e.score+1);
+  say("清掃完了。街がきれいになりました");
+ }
+ draw();
+}
+function setMode(mode,label,description){
+ data.mode=mode;
+ ["treeBtn","parkBtn","cleanBtn","inspectBtn"].forEach(id=>document.getElementById(id).classList.remove("active"));
+ const ids={tree:"treeBtn",park:"parkBtn",clean:"cleanBtn",inspect:"inspectBtn"};
+ document.getElementById(ids[mode]).classList.add("active");
+ info.textContent=description;
+ say(label+"モードに切り替えました");
+}
+document.getElementById("treeBtn").onclick=()=>setMode("tree","植樹","空き地を選択して植樹。費用50G。");
+document.getElementById("parkBtn").onclick=()=>setMode("park","公園整備","空き地を選択して公園を整備。費用200G。");
+document.getElementById("cleanBtn").onclick=()=>setMode("clean","ごみ清掃","空き地を選択して清掃。費用30G。");
+document.getElementById("inspectBtn").onclick=()=>setMode("inspect","環境調査","マップを選択して環境整備の状況を確認します。");
+document.getElementById("waterBtn").onclick=()=>{
+ if(!pay(150))return;
+ data.environment.waterQuality=Math.min(100,data.environment.waterQuality+10);
+ data.environment.score=Math.min(100,data.environment.score+3);
+ say("水質改善を実施しました");
+ draw();
+};
+document.getElementById("solarBtn").onclick=()=>{
+ if(!pay(250))return;
+ data.environment.renewableEnergy+=10;
+ data.environment.score=Math.min(100,data.environment.score+5);
+ say("太陽光発電設備を導入しました");
+ draw();
+};
+document.getElementById("recycleBtn").onclick=()=>{
+ if(!pay(80))return;
+ data.environment.recycled+=1;
+ data.environment.score=Math.min(100,data.environment.score+2);
+ data.money+=30;
+ say("リサイクル完了。資源回収で30Gを獲得しました");
+ draw();
+};
+function save(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  const merged={...old,...data,selected:null};
+  localStorage.setItem(KEY,JSON.stringify(merged));
+  say("都市データを保存しました");
+ }catch(e){say("保存に失敗しました")}
+}
+document.getElementById("saveBtn").onclick=save;
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  ["money","buildings","roads","stops","routes","buses","emergency","incidents"].forEach(k=>{
+   if(old[k]!==undefined)data[k]=old[k];
+  });
+  if(old.environment&&typeof old.environment==="object"){
+   data.environment={...data.environment,...old.environment};
+  }
+ }catch(e){say("既存データを読み込めませんでした")}
+}
+load();
+draw();
+window.addEventListener("beforeunload",save);
+})();
+</script>
+</body>
+</html>
