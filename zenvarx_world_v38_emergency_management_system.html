@@ -1,0 +1,237 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V38 — Emergency Management</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eef5ff;font-family:system-ui,sans-serif}
+header{height:54px;background:#17283c;padding:9px 13px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{text-align:right;font-size:11px;color:#d2e3f4}
+main{height:calc(100dvh - 54px);display:flex;flex-direction:column}
+#world{flex:1;overflow:auto;padding:12px;background:#477c55}
+#map{width:780px;height:780px;margin:auto;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#304b3a;padding:3px}
+.tile{background:#6a9b65;border:1px solid #80aa76;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:19px;position:relative}
+.tile.road{background:#454d56}
+.tile.building{background:#927d60}
+.tile.damaged{background:#9a3939}
+.tile.selected{outline:3px solid #ffe36c;z-index:2}
+#panel{background:#17283c;padding:10px;border-top:1px solid #40566c;max-height:43%;overflow:auto}
+h3{font-size:13px;margin:0 0 8px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{background:#263e56;border:1px solid #526b83;color:white;border-radius:7px;padding:10px 4px;font-size:11px;min-height:40px}
+button.active{background:#a97824;border-color:#ffd36a}
+#info{font-size:11px;line-height:1.6;color:#d2e1ef;margin-top:8px}
+#log{font-size:10px;line-height:1.6;color:#a9c6dc;margin-top:6px}
+@media(min-width:700px){#panel{max-height:250px}.buttons{grid-template-columns:repeat(8,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD V38</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"><div id="map"></div></div>
+<section id="panel">
+<h3>防災・緊急管理センター</h3>
+<div class="buttons">
+<button id="fireBtn">消防署建設</button>
+<button id="policeBtn">警察署建設</button>
+<button id="hospitalBtn">病院建設</button>
+<button id="shelterBtn">避難所建設</button>
+<button id="fireEvent">火災発生</button>
+<button id="quakeEvent">地震発生</button>
+<button id="dispatchBtn">緊急出動</button>
+<button id="repairBtn">復旧作業</button>
+<button id="drillBtn">防災訓練</button>
+<button id="saveBtn">保存</button>
+</div>
+<div id="info">施設を整備して災害に強い都市を作ろう。建設費用は各施設300G。</div>
+<div id="log">都市防災システム起動。</div>
+</section>
+</main>
+<script>
+(()=>{
+"use strict";
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const map=document.getElementById("map");
+const stats=document.getElementById("stats");
+const info=document.getElementById("info");
+const log=document.getElementById("log");
+let data={
+money:1000,buildings:[],roads:[],stops:[],routes:[],buses:[],
+emergency:[],incidents:[],population:0,
+safety:50,damage:0,rescued:0,day:1,
+selected:null,mode:"fire"
+};
+let messages=[];
+function say(t){
+ messages.unshift("・"+t);
+ messages=messages.slice(0,5);
+ log.innerHTML=messages.join("<br>");
+}
+function update(){
+ stats.innerHTML="資金 "+data.money+"G<br>安全度 "+data.safety+"%｜被害 "+data.damage+"｜救助 "+data.rescued;
+}
+function valid(x,y){return x>=0&&x<SIZE&&y>=0&&y<SIZE}
+function occupied(x,y){
+ return data.buildings.some(b=>b.x===x&&b.y===y)||
+ data.emergency.some(b=>b.x===x&&b.y===y);
+}
+function iconAt(x,y){
+ const f=data.incidents.find(v=>v.x===x&&v.y===y&&v.active);
+ if(f)return f.type==="fire"?"🔥":"⚠️";
+ const e=data.emergency.find(v=>v.x===x&&v.y===y);
+ if(e)return e.icon;
+ const b=data.buildings.find(v=>v.x===x&&v.y===y);
+ if(b)return b.icon||"🏠";
+ if(data.stops.some(v=>v.x===x&&v.y===y))return "🚏";
+ if(data.roads.some(v=>v.x===x&&v.y===y))return "🛣️";
+ return "";
+}
+function draw(){
+ map.innerHTML="";
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const el=document.createElement("div");
+   el.className="tile";
+   if(data.roads.some(v=>v.x===x&&v.y===y))el.classList.add("road");
+   if(data.buildings.some(v=>v.x===x&&v.y===y))el.classList.add("building");
+   if(data.incidents.some(v=>v.x===x&&v.y===y&&v.active))el.classList.add("damaged");
+   if(data.selected&&data.selected.x===x&&data.selected.y===y)el.classList.add("selected");
+   el.textContent=iconAt(x,y);
+   el.addEventListener("click",()=>tap(x,y));
+   map.appendChild(el);
+  }
+ }
+ update();
+}
+function build(type,x,y){
+ if(occupied(x,y)){say("この場所には建設できません");return}
+ if(data.money<300){say("資金が不足しています");return}
+ data.money-=300;
+ const items={
+ fire:{name:"消防署",icon:"🚒"},
+ police:{name:"警察署",icon:"🚓"},
+ hospital:{name:"病院",icon:"🏥"},
+ shelter:{name:"避難所",icon:"🏕️"}
+ };
+ const v=items[type];
+ data.emergency.push({type,name:v.name,icon:v.icon,x,y,level:1});
+ say(v.name+"を建設しました");
+ draw();
+}
+function tap(x,y){
+ data.selected={x,y};
+ if(["fire","police","hospital","shelter"].includes(data.mode)){
+  build(data.mode,x,y);
+ }else{
+  const incident=data.incidents.find(v=>v.x===x&&v.y===y&&v.active);
+  if(incident){
+   say("災害現場を選択しました。緊急出動を実行してください");
+  }else{
+   say("マップ上の施設または災害現場を選択してください");
+  }
+ }
+ draw();
+}
+function facilityCount(type){
+ return data.emergency.filter(v=>v.type===type).length;
+}
+function createIncident(type){
+ const x=Math.floor(Math.random()*SIZE);
+ const y=Math.floor(Math.random()*SIZE);
+ const incident={id:Date.now()+Math.random(),type,x,y,active:true,level:1};
+ data.incidents.push(incident);
+ data.damage+=type==="fire"?2:5;
+ data.safety=Math.max(0,data.safety-(type==="fire"?5:12));
+ say(type==="fire"?"火災が発生！消防隊を出動させてください":"地震が発生！被害状況を確認してください");
+ draw();
+}
+function dispatch(){
+ const incident=data.incidents.find(v=>v.active);
+ if(!incident){say("現在、対応が必要な災害はありません");return}
+ let success=false;
+ if(incident.type==="fire"&&facilityCount("fire")>0)success=true;
+ if(incident.type==="quake"&&facilityCount("hospital")>0&&facilityCount("police")>0)success=true;
+ if(!success){
+  say("対応施設が不足しています。消防署・病院・警察署を整備してください");
+  return;
+ }
+ incident.active=false;
+ data.damage=Math.max(0,data.damage-(incident.type==="fire"?2:3));
+ data.safety=Math.min(100,data.safety+8);
+ data.rescued+=incident.type==="fire"?2:5;
+ data.money+=100;
+ say("緊急出動成功！住民を救助し、100Gを獲得しました");
+ draw();
+}
+function repair(){
+ if(data.damage<=0){say("修復が必要な被害はありません");return}
+ if(data.money<100){say("復旧費用100Gが必要です");return}
+ data.money-=100;
+ data.damage=Math.max(0,data.damage-2);
+ data.safety=Math.min(100,data.safety+3);
+ say("復旧作業を実施しました");
+ draw();
+}
+function drill(){
+ if(data.money<150){say("防災訓練には150G必要です");return}
+ data.money-=150;
+ data.safety=Math.min(100,data.safety+5);
+ say("防災訓練を実施。都市の安全度が上昇しました");
+ draw();
+}
+document.getElementById("fireBtn").onclick=()=>setMode("fire");
+document.getElementById("policeBtn").onclick=()=>setMode("police");
+document.getElementById("hospitalBtn").onclick=()=>setMode("hospital");
+document.getElementById("shelterBtn").onclick=()=>setMode("shelter");
+function setMode(mode){
+ data.mode=mode;
+ ["fireBtn","policeBtn","hospitalBtn","shelterBtn"].forEach(id=>document.getElementById(id).classList.remove("active"));
+ const ids={fire:"fireBtn",police:"policeBtn",hospital:"hospitalBtn",shelter:"shelterBtn"};
+ document.getElementById(ids[mode]).classList.add("active");
+ info.textContent="マップ上の空き地を選択して"+({fire:"消防署",police:"警察署",hospital:"病院",shelter:"避難所"}[mode])+"を建設します。費用300G。";
+}
+document.getElementById("fireEvent").onclick=()=>createIncident("fire");
+document.getElementById("quakeEvent").onclick=()=>createIncident("quake");
+document.getElementById("dispatchBtn").onclick=dispatch;
+document.getElementById("repairBtn").onclick=repair;
+document.getElementById("drillBtn").onclick=drill;
+function save(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  const merged={...old,...data,selected:null};
+  localStorage.setItem(KEY,JSON.stringify(merged));
+  say("都市データを保存しました");
+ }catch(e){say("保存に失敗しました")}
+}
+document.getElementById("saveBtn").onclick=save;
+function load(){
+ try{
+  const old=JSON.parse(localStorage.getItem(KEY)||"{}");
+  if(!old||typeof old!=="object")return;
+  ["money","buildings","roads","stops","routes","buses"].forEach(k=>{
+   if(old[k]!==undefined)data[k]=old[k];
+  });
+  ["emergency","incidents"].forEach(k=>{
+   if(Array.isArray(old[k]))data[k]=old[k];
+  });
+  ["safety","damage","rescued","day","population"].forEach(k=>{
+   if(Number.isFinite(Number(old[k])))data[k]=Number(old[k]);
+  });
+ }catch(e){say("既存データを読み込めませんでした")}
+}
+load();
+draw();
+window.addEventListener("beforeunload",save);
+})();
+</script>
+</body>
+</html>
