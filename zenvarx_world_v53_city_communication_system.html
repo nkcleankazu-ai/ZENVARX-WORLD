@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V53 — City Communication System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,-apple-system,sans-serif}
+header{height:54px;padding:10px 14px;background:#17283d;border-bottom:1px solid #38516d;display:flex;align-items:center;justify-content:space-between}
+header b{font-size:15px;letter-spacing:1px}
+header span{font-size:11px;color:#91b5d8}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;aspect-ratio:1;background:#0d1928;padding:5px;border-radius:9px}
+.cell{border:1px solid #314b40;background:#254333;border-radius:4px;display:flex;align-items:center;justify-content:center;aspect-ratio:1;font-size:clamp(12px,3vw,23px);cursor:pointer;position:relative;min-width:0}
+.cell.selected{outline:2px solid #ffd166;z-index:1}
+.cell.connected:after{content:"";position:absolute;inset:2px;border:1px solid #64d9ff;border-radius:3px;pointer-events:none}
+button,select{background:#244566;color:#fff;border:1px solid #52799e;border-radius:8px;padding:9px 10px;font-size:12px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.active{background:#9b6b24;border-color:#ffd166}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+button.wide{grid-column:1/-1}
+.statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#message{font-size:12px;line-height:1.6;color:#c6def5;min-height:38px}
+#details{font-size:12px;line-height:1.7;color:#c5d8eb}
+.muted{color:#8da9c5;font-size:11px;line-height:1.6}
+footer{text-align:center;color:#7792ad;font-size:10px;padding:10px}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}.cell{font-size:clamp(12px,5vw,22px)}}
+</style>
+</head>
+<body>
+<header>
+<b>ZENVARX WORLD <span>V53</span></b>
+<span>CITY COMMUNICATION NETWORK</span>
+</header>
+<main>
+<section>
+<div class="panel">
+<h3>通信ネットワーク都市</h3>
+<div id="map"></div>
+<p class="muted">施設を選択して建設。基地局を増やし、通信エリアを広げよう。</p>
+</div>
+<div class="panel">
+<h3>通信ネットワーク施設</h3>
+<div class="buttons" id="buildButtons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>都市通信ステータス</h3>
+<div class="statgrid">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>通信カバー率</small><strong id="coverage">0%</strong></div>
+<div class="stat"><small>通信品質</small><strong id="quality">0</strong></div>
+<div class="stat"><small>接続ユーザー</small><strong id="users">0</strong></div>
+<div class="stat"><small>通信収入</small><strong id="income">0G</strong></div>
+<div class="stat"><small>都市の日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="connectNetwork()">通信網を接続</button>
+<button class="wide" onclick="collectIncome()">通信収入を回収</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>通信事業メニュー</h3>
+<div class="buttons">
+<button onclick="researchNetwork()">通信技術研究</button>
+<button onclick="expandNetwork()">エリア拡張</button>
+<button class="wide" onclick="showReport()">都市通信レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">通信都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<footer>ZENVARX WORLD V53 — CITY COMMUNICATION SYSTEM</footer>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+const TYPES={
+ tower:{name:"通信基地局",icon:"📡",cost:500,range:3,quality:12,users:80},
+ fiber:{name:"光回線センター",icon:"🌐",cost:800,range:2,quality:20,users:120},
+ satellite:{name:"衛星通信施設",icon:"🛰️",cost:1500,range:5,quality:30,users:180},
+ data:{name:"データセンター",icon:"🖥️",cost:1200,range:1,quality:25,users:150},
+ wifi:{name:"公共Wi-Fi",icon:"📶",cost:250,range:2,quality:7,users:45},
+ office:{name:"通信会社本社",icon:"🏢",cost:1800,range:1,quality:15,users:100}
+};
+
+let data={
+money:5000,
+day:1,
+communications:{
+ facilities:[],
+level:1,
+research:0,
+coverage:0,
+quality:0,
+users:0,
+totalIncome:0,
+lastIncome:0,
+connected:false,
+expansion:0
+}
+};
+
+let selected=null;
+let mode="select";
+let message="通信都市の開発を始めよう。";
+
+function num(v){
+ const x=Number(v);
+ return Number.isFinite(x)?x:0;
+}
+
+function normalize(){
+ const c=data.communications&&typeof data.communications==="object"?data.communications:{};
+ data.communications={
+ facilities:Array.isArray(c.facilities)?c.facilities:[],
+ level:Math.max(1,num(c.level)||1),
+ research:Math.max(0,num(c.research)),
+ coverage:Math.max(0,num(c.coverage)),
+ quality:Math.max(0,num(c.quality)),
+ users:Math.max(0,num(c.users)),
+ totalIncome:Math.max(0,num(c.totalIncome)),
+ lastIncome:Math.max(0,num(c.lastIncome)),
+ connected:!!c.connected,
+ expansion:Math.max(0,num(c.expansion))
+ };
+ data.communications.facilities=data.communications.facilities.filter(f=>
+ f&&TYPES[f.type]&&Number.isFinite(Number(f.x))&&Number.isFinite(Number(f.y))
+ );
+ data.money=Math.max(0,num(data.money));
+ data.day=Math.max(1,num(data.day)||1);
+}
+
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const saved=JSON.parse(raw);
+   if(saved&&typeof saved==="object"){
+    data={...data,...saved};
+   }
+  }
+ }catch(e){
+  message="保存データを読み込めませんでした。新しいデータで開始します。";
+ }
+ normalize();
+}
+
+function save(){
+ try{
+  localStorage.setItem(KEY,JSON.stringify(data));
+ }catch(e){
+  message="保存できませんでした。端末の空き容量を確認してください。";
+ }
+}
+
+function notify(text){
+ message=text;
+ document.getElementById("message").textContent=message;
+}
+
+function facilityAt(x,y){
+ return data.communications.facilities.find(f=>f.x===x&&f.y===y);
+}
+
+function occupied(x,y){
+ const c=data.communications.facilities.some(f=>f.x===x&&f.y===y);
+ const arrays=[
+  data.buildings,
+  data.structures,
+  data.housing&&data.housing.homes,
+  data.housing&&data.housing.facilities,
+  data.education&&data.education.facilities,
+  data.healthcare&&data.healthcare.facilities,
+  data.security&&data.security.facilities,
+  data.disaster&&data.disaster.facilities,
+  data.tourism&&data.tourism.facilities,
+  data.waterSystem&&data.waterSystem.facilities,
+  data.energySystem&&data.energySystem.facilities,
+  data.wasteSystem&&data.wasteSystem.facilities,
+  data.industry&&data.industry.sites
+ ];
+ return c||arrays.some(arr=>Array.isArray(arr)&&arr.some(o=>
+  o&&Number(o.x)===x&&Number(o.y)===y
+ ));
+}
+
+function inRange(x,y,f){
+ const t=TYPES[f.type];
+ const range=t.range+Math.floor((num(f.level)-1)/2);
+ return Math.hypot(x-f.x,y-f.y)<=range;
+}
+
+function isCovered(x,y){
+ return data.communications.facilities.some(f=>inRange(x,y,f));
+}
+
+function calculate(){
+ const c=data.communications;
+ const facilities=c.facilities;
+ let covered=0;
+ let quality=0;
+ let users=0;
+ facilities.forEach(f=>{
+  const t=TYPES[f.type];
+  const condition=Math.max(0,Math.min(100,num(f.condition??100)))/100;
+  const level=Math.max(1,num(f.level)||1);
+  quality+=t.quality*level*condition;
+  users+=t.users*level*condition;
+ });
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   if(isCovered(x,y))covered++;
+  }
+ }
+ c.coverage=Math.round(covered/(SIZE*SIZE)*100);
+ c.quality=Math.round(quality);
+ c.users=Math.round(users*c.coverage/100);
+ if(c.connected){
+  c.users=Math.round(c.users*(1+c.research*.025));
+ }
+}
+
+function render(){
+ calculate();
+ const map=document.getElementById("map");
+ map.innerHTML="";
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const cell=document.createElement("div");
+   cell.className="cell";
+   const f=facilityAt(x,y);
+   if(f){
+    cell.textContent=TYPES[f.type].icon;
+    if(f.id===selected)cell.classList.add("selected");
+   }else if(isCovered(x,y)){
+    cell.classList.add("connected");
+   }
+   cell.title=f?TYPES[f.type].name:(isCovered(x,y)?"通信エリア":"未整備エリア");
+   cell.addEventListener("click",()=>clickCell(x,y));
+   map.appendChild(cell);
+  }
+ }
+ document.getElementById("money").textContent=Math.floor(data.money)+"G";
+ document.getElementById("coverage").textContent=data.communications.coverage+"%";
+ document.getElementById("quality").textContent=data.communications.quality;
+ document.getElementById("users").textContent=data.communications.users;
+ document.getElementById("income").textContent=data.communications.lastIncome+"G";
+ document.getElementById("day").textContent=data.day+"日";
+ renderDetails();
+}
+
+function renderDetails(){
+ const f=data.communications.facilities.find(v=>v.id===selected);
+ const box=document.getElementById("details");
+ if(!f){
+  box.textContent="マップから施設を選択してください。";
+  document.getElementById("upgradeBtn").disabled=true;
+  document.getElementById("repairBtn").disabled=true;
+  return;
+ }
+ const t=TYPES[f.type];
+ box.innerHTML=
+  "<b>"+t.icon+" "+t.name+"</b><br>"+
+  "位置："+f.x+","+f.y+"<br>"+
+  "レベル："+f.level+"<br>"+
+  "耐久度："+Math.round(f.condition)+"%<br>"+
+  "通信範囲："+(t.range+Math.floor((f.level-1)/2))+"マス";
+ document.getElementById("upgradeBtn").disabled=false;
+ document.getElementById("repairBtn").disabled=false;
+}
+
+function makeBuildButtons(){
+ const box=document.getElementById("buildButtons");
+ box.innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type];
+  const b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.addEventListener("click",()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設します。マップの空きマスを選択してください。");
+  });
+  box.appendChild(b);
+ });
+}
+
+function clickCell(x,y){
+ const existing=facilityAt(x,y);
+ if(mode!=="select"){
+  if(existing||occupied(x,y)){
+   notify("その場所には建設できません。");
+   return;
+  }
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ if(existing){
+  selected=existing.id;
+  render();
+  return;
+ }
+ selected=null;
+ render();
+ notify(isCovered(x,y)?"この場所は通信エリア内です。":"この場所は通信エリア外です。");
+}
+
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){
+  notify("所持金が足りません。");
+  return;
+ }
+ data.money-=t.cost;
+ const f={
+  id:"comm_"+Date.now()+"_"+Math.floor(Math.random()*100000),
+  type,
+  x,y,
+  level:1,
+  condition:100
+ };
+ data.communications.facilities.push(f);
+ selected=f.id;
+ save();
+ render();
+ notify(t.name+"を建設しました。");
+}
+
+function upgradeSelected(){
+ const f=data.communications.facilities.find(v=>v.id===selected);
+ if(!f)return;
+ const cost=300*f.level;
+ if(data.money<cost){
+  notify("強化費用が足りません。");
+  return;
+ }
+ data.money-=cost;
+ f.level++;
+ f.condition=Math.min(100,num(f.condition)+10);
+ save();
+ render();
+ notify(TYPES[f.type].name+"をレベル"+f.level+"に強化しました。");
+}
+
+function repairSelected(){
+ const f=data.communications.facilities.find(v=>v.id===selected);
+ if(!f)return;
+ if(f.condition>=100){
+  notify("この施設は修理の必要がありません。");
+  return;
+ }
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){
+  notify("修理費用が足りません。");
+  return;
+ }
+ data.money-=cost;
+ f.condition=100;
+ save();
+ render();
+ notify(TYPES[f.type].name+"を修理しました。");
+}
+
+function connectNetwork(){
+ const c=data.communications;
+ if(c.facilities.length===0){
+  notify("先に通信施設を建設してください。");
+  return;
+ }
+ if(c.connected){
+  notify("通信ネットワークはすでに接続されています。");
+  return;
+ }
+ const cost=500;
+ if(data.money<cost){
+  notify("接続費用500Gが必要です。");
+  return;
+ }
+ data.money-=cost;
+ c.connected=true;
+ calculate();
+ save();
+ render();
+ notify("都市通信ネットワークを接続しました。");
+}
+
+function collectIncome(){
+ const c=data.communications;
+ if(!c.connected){
+  notify("先に通信ネットワークを接続してください。");
+  return;
+ }
+ const amount=Math.floor(c.users*(1+c.level*.1));
+ if(amount<=0){
+  notify("通信収入がありません。施設を増やしてください。");
+  return;
+ }
+ data.money+=amount;
+ c.totalIncome+=amount;
+ c.lastIncome=amount;
+ save();
+ render();
+ notify("通信事業の収入 "+amount+"G を回収しました。");
+}
+
+function researchNetwork(){
+ const c=data.communications;
+ const cost=700+c.research*400;
+ if(data.money<cost){
+  notify("研究費用 "+cost+"G が必要です。");
+  return;
+ }
+ data.money-=cost;
+ c.research++;
+ c.level++;
+ save();
+ render();
+ notify("通信技術の研究が完了。研究レベル："+c.research);
+}
+
+function expandNetwork(){
+ const c=data.communications;
+ const cost=1000+c.expansion*700;
+ if(data.money<cost){
+  notify("エリア拡張費用 "+cost+"G が必要です。");
+  return;
+ }
+ if(c.facilities.length===0){
+  notify("先に通信施設を建設してください。");
+  return;
+ }
+ data.money-=cost;
+ c.expansion++;
+ c.facilities.forEach(f=>{
+  if(f.type==="tower"||f.type==="satellite"||f.type==="wifi"){
+   f.level++;
+  }
+ });
+ save();
+ render();
+ notify("通信エリアを拡張しました。");
+}
+
+function advanceDay(){
+ const c=data.communications;
+ data.day++;
+ c.facilities.forEach(f=>{
+  f.condition=Math.max(0,num(f.condition)-1);
+ });
+ if(c.connected){
+  const maintenance=c.facilities.length*8;
+  data.money=Math.max(0,data.money-maintenance);
+  const daily=Math.floor(c.users*.15);
+  c.totalIncome+=daily;
+  c.lastIncome=daily;
+  data.money+=daily;
+  notify("1日経過。通信収入 "+daily+"G、維持費 "+maintenance+"G。");
+ }else{
+  c.lastIncome=0;
+  notify("1日経過。ネットワーク未接続のため収入はありません。");
+ }
+ save();
+ render();
+}
+
+function showReport(){
+ calculate();
+ const c=data.communications;
+ const report=
+  "【都市通信レポート】\n"+
+  "日数："+data.day+"日\n"+
+  "通信施設："+c.facilities.length+"基\n"+
+  "通信カバー率："+c.coverage+"%\n"+
+  "通信品質："+c.quality+"\n"+
+  "接続ユーザー："+c.users+"人\n"+
+  "研究レベル："+c.research+"\n"+
+  "通信レベル："+c.level+"\n"+
+  "累計通信収入："+c.totalIncome+"G\n"+
+  "ネットワーク："+(c.connected?"接続済み":"未接続");
+ notify(report);
+}
+
+load();
+makeBuildButtons();
+render();
+document.getElementById("message").textContent=message;
+</script>
+</body>
+</html>
