@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V43 — City Logistics System</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#edf4ff;font-family:system-ui,sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{padding:10px 12px;background:#17283d;border-bottom:1px solid #38516e;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:14px}
+#stats{font-size:11px;text-align:right;color:#c4d5e8;line-height:1.6}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;gap:8px}
+#world{flex:1;min-height:180px;display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:repeat(13,1fr);gap:2px;background:#263d4c;padding:3px;border-radius:10px;touch-action:manipulation}
+.tile{background:#477b55;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,20px);min-width:0;min-height:0}
+.tile.water{background:#276b91}
+.tile.road{background:#626b72}
+.tile.selected{outline:2px solid #ffe16a;outline-offset:-2px}
+#panel{background:#17283d;border:1px solid #38516e;border-radius:10px;padding:10px;max-height:46%;overflow:auto}
+h3{font-size:14px;margin:0 0 7px}
+#message{font-size:12px;color:#c8d8e9;min-height:30px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:7px}
+button{border:1px solid #58718d;border-radius:8px;background:#263f5b;color:white;padding:10px 4px;font-size:12px;font-weight:600}
+button:active{background:#41698e}
+#details{font-size:12px;line-height:1.7;color:#d1dfef;margin-top:9px}
+#log{font-size:11px;color:#9fb5cb;line-height:1.6;margin-top:8px;border-top:1px solid #38516e;padding-top:7px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<b>ZENVARX WORLD V43</b>
+<div id="stats"></div>
+</header>
+<main>
+<div id="world"></div>
+<section id="panel">
+<h3>都市物流・配送管理</h3>
+<div id="message">物流拠点を建設して都市の配送網を作ろう。</div>
+<div class="buttons">
+<button onclick="setMode('select')">選択</button>
+<button onclick="setMode('depot')">🚚 配送センター 500G</button>
+<button onclick="setMode('market')">🏪 流通市場 350G</button>
+<button onclick="setMode('port')">⚓ 港湾施設 700G</button>
+<button onclick="setMode('station')">🚉 貨物駅 600G</button>
+<button onclick="setMode('road')">🛣️ 物流道路 100G</button>
+<button onclick="dispatch()">配送を実行</button>
+<button onclick="upgrade()">物流設備強化</button>
+<button onclick="repair()">施設を修理</button>
+<button onclick="showReport()">物流レポート</button>
+<button onclick="advanceDay()">1日経過</button>
+<button onclick="showInventory()">在庫確認</button>
+</div>
+<div id="details"></div>
+<div id="log"></div>
+</section>
+</main>
+</div>
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const SIZE=13;
+
+const TYPES={
+ depot:{name:"配送センター",icon:"🚚",cost:500},
+ market:{name:"流通市場",icon:"🏪",cost:350},
+ port:{name:"港湾施設",icon:"⚓",cost:700},
+ station:{name:"貨物駅",icon:"🚉",cost:600},
+ road:{name:"物流道路",icon:"🛣️",cost:100}
+};
+
+function defaultLogistics(){
+ return {
+  facilities:[],
+  routes:[],
+  goods:0,
+  delivered:0,
+  revenue:0,
+  level:1,
+  condition:100,
+  lastReport:"配送記録はありません。"
+ };
+}
+
+let data={
+ coins:1000,
+ day:1,
+ logistics:defaultLogistics(),
+ roads:[],
+ buildings:[],
+ environment:{trees:[],parks:[]},
+ industry:{sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},
+ commerce:{businesses:[]}
+};
+
+let mode="select";
+let selected=null;
+let logs=[];
+let tiles=[];
+
+function n(v){
+ const value=Number(v);
+ return Number.isFinite(value)?Math.max(0,Math.floor(value)):0;
+}
+
+function msg(value){
+ document.getElementById("message").textContent=value;
+}
+
+function log(value){
+ logs.unshift("DAY "+n(data.day)+"："+value);
+ logs=logs.slice(0,5);
+ document.getElementById("log").innerHTML=logs.join("<br>");
+}
+
+function merge(base,source){
+ if(!source||typeof source!=="object"||Array.isArray(source))return base;
+ return Object.assign({},base,source);
+}
+
+function normalizeLogistics(source){
+ const result=merge(defaultLogistics(),source);
+ if(!Array.isArray(result.facilities))result.facilities=[];
+ if(!Array.isArray(result.routes))result.routes=[];
+ result.facilities=result.facilities.filter(v=>
+  v&&TYPES[v.type]&&Number.isFinite(Number(v.x))&&Number.isFinite(Number(v.y))
+ );
+ result.routes=result.routes.filter(v=>
+  v&&Number.isFinite(Number(v.from))&&Number.isFinite(Number(v.to))
+ );
+ result.goods=n(result.goods);
+ result.delivered=n(result.delivered);
+ result.revenue=n(result.revenue);
+ result.level=Math.max(1,n(result.level));
+ result.condition=Math.min(100,n(result.condition));
+ return result;
+}
+
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return;
+  const old=JSON.parse(raw);
+  if(!old||typeof old!=="object")return;
+
+  data=merge(data,old);
+  data.coins=n(data.coins);
+  data.day=Math.max(1,n(data.day));
+  data.logistics=normalizeLogistics(old.logistics);
+
+  if(!Array.isArray(data.roads))data.roads=[];
+  if(!Array.isArray(data.buildings))data.buildings=[];
+  data.environment=merge({trees:[],parks:[]},data.environment);
+  if(!Array.isArray(data.environment.trees))data.environment.trees=[];
+  if(!Array.isArray(data.environment.parks))data.environment.parks=[];
+  data.industry=merge({sites:[],materials:30,goods:0,food:0,ore:0,electricity:0,level:1},data.industry);
+  if(!Array.isArray(data.industry.sites))data.industry.sites=[];
+  data.commerce=merge({businesses:[]},data.commerce);
+  if(!Array.isArray(data.commerce.businesses))data.commerce.businesses=[];
+ }catch(e){
+  msg("保存データの読み込みに失敗しました。");
+ }
+}
+
+function save(){
+ try{
+  let old={};
+  try{
+   old=JSON.parse(localStorage.getItem(KEY)||"{}")||{};
+  }catch(e){}
+  const next=merge(old,data);
+  next.logistics=data.logistics;
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return true;
+ }catch(e){
+  msg("保存に失敗しました。");
+  return false;
+ }
+}
+
+function facilityAt(x,y){
+ return data.logistics.facilities.find(v=>v.x===x&&v.y===y)||null;
+}
+
+function has(list,x,y){
+ return Array.isArray(list)&&list.some(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+}
+
+function occupied(x,y){
+ if(facilityAt(x,y))return true;
+ if(has(data.roads,x,y))return true;
+ if(has(data.buildings,x,y))return true;
+ if(has(data.environment.trees,x,y))return true;
+ if(has(data.environment.parks,x,y))return true;
+ return false;
+}
+
+function createWorld(){
+ const world=document.getElementById("world");
+ world.innerHTML="";
+ tiles=[];
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   const tile=document.createElement("div");
+   tile.className="tile";
+   tile.dataset.x=String(x);
+   tile.dataset.y=String(y);
+   tile.addEventListener("click",()=>tap(x,y));
+   world.appendChild(tile);
+   tiles.push(tile);
+  }
+ }
+ render();
+}
+
+function render(){
+ tiles.forEach(tile=>{
+  const x=Number(tile.dataset.x);
+  const y=Number(tile.dataset.y);
+  const facility=facilityAt(x,y);
+  const road=has(data.roads,x,y);
+  const building=data.buildings.find(v=>v&&Number(v.x)===x&&Number(v.y)===y);
+  const tree=has(data.environment.trees,x,y);
+  const park=has(data.environment.parks,x,y);
+
+  tile.className="tile";
+  tile.textContent="";
+
+  if((x===0||x===12)&&y%4===0)tile.classList.add("water");
+  if(road){tile.classList.add("road");tile.textContent="━";}
+  if(tree)tile.textContent="🌳";
+  if(park)tile.textContent="🌲";
+  if(building)tile.textContent=building.icon||"🏠";
+  if(facility)tile.textContent=TYPES[facility.type].icon;
+  if(selected&&selected.x===x&&selected.y===y)tile.classList.add("selected");
+ });
+ updateStats();
+}
+
+function updateStats(){
+ document.getElementById("stats").innerHTML=
+  "所持金 "+n(data.coins)+"G<br>"+
+  "DAY "+n(data.day)+" / 物流Lv."+n(data.logistics.level);
+}
+
+function setMode(next){
+ mode=next;
+ selected=null;
+ if(next==="select"){
+  msg("施設を選択すると詳細を確認できます。");
+ }else{
+  msg(TYPES[next].name+"の建設場所を選択してください。費用："+TYPES[next].cost+"G");
+ }
+ render();
+}
+
+function tap(x,y){
+ if(mode==="select"){
+  selected={x,y};
+  const facility=facilityAt(x,y);
+  if(facility)showFacility(facility);
+  else{
+   msg("物流施設がありません。");
+   document.getElementById("details").textContent="座標："+x+","+y;
+  }
+  render();
+  return;
+ }
+ if(!TYPES[mode])return;
+ build(mode,x,y);
+}
+
+function build(type,x,y){
+ if(occupied(x,y)){
+  msg("ここには建設できません。");
+  return;
+ }
+ const cost=TYPES[type].cost;
+ if(n(data.coins)<cost){
+  msg("資金が足りません。");
+  return;
+ }
+ data.coins=n(data.coins)-cost;
+
+ const facility={
+  id:"log_"+Date.now()+"_"+Math.floor(Math.random()*10000),
+  type:type,
+  x:x,
+  y:y,
+  level:1,
+  condition:100
+ };
+
+ data.logistics.facilities.push(facility);
+ selected={x,y};
+ mode="select";
+ log(TYPES[type].name+"を建設しました。");
+ msg(TYPES[type].name+"を建設しました。");
+ save();
+ render();
+ showFacility(facility);
+}
+
+function showFacility(facility){
+ const type=TYPES[facility.type];
+ if(!type)return;
+ document.getElementById("details").innerHTML=
+  "<b>"+type.name+"</b><br>"+
+  "位置："+facility.x+","+facility.y+"<br>"+
+  "レベル："+n(facility.level)+"<br>"+
+  "耐久度："+n(facility.condition)+"%<br>"+
+  "<button onclick=\"upgradeFacility('"+facility.id+"')\">この施設を強化</button>";
+ msg(type.name+"を選択中です。");
+}
+
+function upgradeFacility(id){
+ const facility=data.logistics.facilities.find(v=>v.id===id);
+ if(!facility)return;
+ const cost=n(facility.level)*300;
+ if(n(data.coins)<cost){
+  msg("強化資金が足りません。必要："+cost+"G");
+  return;
+ }
+ data.coins-=cost;
+ facility.level=n(facility.level)+1;
+ log(TYPES[facility.type].name+"をレベル"+facility.level+"に強化しました。");
+ save();
+ render();
+ showFacility(facility);
+}
+
+function dispatch(){
+ const l=data.logistics;
+ const depots=l.facilities.filter(v=>v.type==="depot"&&n(v.condition)>0);
+ const markets=l.facilities.filter(v=>v.type==="market"&&n(v.condition)>0);
+ const industryGoods=n(data.industry.goods);
+ const industryFood=n(data.industry.food);
+ const available=industryGoods+industryFood+n(l.goods);
+
+ if(depots.length===0||markets.length===0){
+  msg("配送センターと流通市場をそれぞれ1施設以上建設してください。");
+  return;
+ }
+ if(available<=0){
+  msg("配送できる商品がありません。V42の産業施設で生産してください。");
+  return;
+ }
+
+ const capacity=depots.reduce((sum,v)=>sum+n(v.level)*10,0)*n(l.level);
+ const delivered=Math.min(available,capacity);
+ const fromIndustry=Math.min(industryGoods,delivered);
+ const remaining=delivered-fromIndustry;
+ const fromFood=Math.min(industryFood,remaining);
+ const fromStock=remaining-fromFood;
+
+ data.industry.goods=Math.max(0,industryGoods-fromIndustry);
+ data.industry.food=Math.max(0,industryFood-fromFood);
+ l.goods=Math.max(0,n(l.goods)-fromStock);
+
+ const revenue=delivered*25;
+ data.coins=n(data.coins)+revenue;
+ l.delivered=n(l.delivered)+delivered;
+ l.revenue=n(l.revenue)+revenue;
+
+ depots.forEach(v=>v.condition=Math.max(0,n(v.condition)-1));
+ l.lastReport="配送数量："+delivered+" / 売上："+revenue+"G";
+
+ log("配送完了 "+delivered+"個。売上 "+revenue+"G");
+ msg(l.lastReport);
+ save();
+ render();
+ showInventory();
+}
+
+function upgrade(){
+ const l=data.logistics;
+ const cost=n(l.level)*1000;
+ if(n(data.coins)<cost){
+  msg("資金が足りません。必要："+cost+"G");
+  return;
+ }
+ data.coins-=cost;
+ l.level++;
+ log("物流ネットワークをレベル"+l.level+"に強化しました。");
+ msg("物流レベルが"+l.level+"になりました。配送能力が上昇しました。");
+ save();
+ render();
+ showReport();
+}
+
+function repair(){
+ const damaged=data.logistics.facilities.filter(v=>n(v.condition)<100);
+ if(damaged.length===0){
+  msg("修理が必要な施設はありません。");
+  return;
+ }
+ const cost=damaged.reduce((sum,v)=>sum+(100-n(v.condition))*2,0);
+ if(n(data.coins)<cost){
+  msg("修理資金が足りません。必要："+cost+"G");
+  return;
+ }
+ data.coins-=cost;
+ damaged.forEach(v=>v.condition=100);
+ log("物流施設を修理しました。費用 "+cost+"G");
+ msg("すべての物流施設を修理しました。");
+ save();
+ render();
+ showReport();
+}
+
+function advanceDay(){
+ data.day=n(data.day)+1;
+ const upkeep=data.logistics.facilities.reduce((sum,v)=>{
+  return sum+n(v.level)*3;
+ },0);
+ data.coins=Math.max(0,n(data.coins)-upkeep);
+ log("1日経過。物流維持費 "+upkeep+"G");
+ msg("DAY "+data.day+"。物流維持費 "+upkeep+"Gを支払いました。");
+ save();
+ render();
+ showReport();
+}
+
+function showInventory(){
+ document.getElementById("details").innerHTML=
+  "<b>物流在庫</b><br>"+
+  "物流保管商品："+n(data.logistics.goods)+"<br>"+
+  "産業商品："+n(data.industry.goods)+"<br>"+
+  "食料："+n(data.industry.food)+"<br>"+
+  "累計配送："+n(data.logistics.delivered);
+}
+
+function showReport(){
+ const l=data.logistics;
+ const counts={depot:0,market:0,port:0,station:0,road:0};
+ l.facilities.forEach(v=>{
+  if(counts[v.type]!==undefined)counts[v.type]++;
+ });
+ document.getElementById("details").innerHTML=
+  "<b>都市物流レポート</b><br>"+
+  "物流レベル："+n(l.level)+"<br>"+
+  "配送センター："+counts.depot+"<br>"+
+  "流通市場："+counts.market+"<br>"+
+  "港湾施設："+counts.port+"<br>"+
+  "貨物駅："+counts.station+"<br>"+
+  "物流道路："+counts.road+"<br>"+
+  "累計配送："+n(l.delivered)+"個<br>"+
+  "累計売上："+n(l.revenue)+"G<br>"+
+  "保管商品："+n(l.goods)+"個<br>"+
+  "施設数："+l.facilities.length+"<br><br>"+
+  l.lastReport;
+ msg("都市物流レポートを表示しました。");
+}
+
+load();
+createWorld();
+showInventory();
+</script>
+</body>
+</html>
