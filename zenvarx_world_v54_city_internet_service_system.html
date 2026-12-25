@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V54 — Internet Service System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+.cell.online{border:2px solid #54c9ff}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V54</b><span>INTERNET SERVICE CITY</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>インターネットサービス都市</h3>
+<div id="map"></div>
+<p class="muted">施設を建設し、住民や企業にインターネットサービスを提供しよう。</p>
+</div>
+<div class="panel">
+<h3>インターネット施設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>インターネット事業状況</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>契約者</small><strong id="customers">0人</strong></div>
+<div class="stat"><small>サービス品質</small><strong id="quality">0</strong></div>
+<div class="stat"><small>接続率</small><strong id="coverage">0%</strong></div>
+<div class="stat"><small>月間収益</small><strong id="revenue">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>選択施設</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="activateService()">サービス開始</button>
+<button class="wide" onclick="collectRevenue()">収益を回収</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>事業開発</h3>
+<div class="buttons">
+<button onclick="advertise()">広告キャンペーン</button>
+<button onclick="research()">技術研究</button>
+<button class="wide" onclick="showReport()">事業レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">インターネット事業を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2";
+const N=13;
+const TYPES={
+router:{name:"通信ルーター拠点",icon:"📶",cost:350,capacity:60,quality:8},
+server:{name:"サーバー施設",icon:"🖥️",cost:900,capacity:180,quality:20},
+fiber:{name:"光回線施設",icon:"🌐",cost:650,capacity:120,quality:15},
+cloud:{name:"クラウドセンター",icon:"☁️",cost:1400,capacity:250,quality:28},
+shop:{name:"ネット販売店舗",icon:"🛒",cost:500,capacity:40,quality:5},
+support:{name:"サポートセンター",icon:"🎧",cost:750,capacity:80,quality:18}
+};
+let data={
+money:5000,day:1,
+internetService:{
+facilities:[],level:1,research:0,customers:0,
+quality:0,coverage:0,active:false,
+totalRevenue:0,lastRevenue:0,advertising:0
+}};
+let selected=null,mode="select",message="インターネット事業を始めよう。";
+const $=id=>document.getElementById(id);
+const val=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const old=data.internetService&&typeof data.internetService==="object"?data.internetService:{};
+ data.internetService={
+  facilities:Array.isArray(old.facilities)?old.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))):[],
+  level:Math.max(1,val(old.level)||1),
+  research:Math.max(0,val(old.research)),
+  customers:Math.max(0,val(old.customers)),
+  quality:Math.max(0,val(old.quality)),
+  coverage:Math.max(0,val(old.coverage)),
+  active:!!old.active,
+  totalRevenue:Math.max(0,val(old.totalRevenue)),
+  lastRevenue:Math.max(0,val(old.lastRevenue)),
+  advertising:Math.max(0,val(old.advertising))
+ };
+ data.money=Math.max(0,val(data.money));
+ data.day=Math.max(1,val(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const saved=JSON.parse(raw);
+   if(saved&&typeof saved==="object")data={...data,...saved};
+  }
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。端末の空き容量を確認してください。");}
+}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.internetService.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+  data.buildings,data.structures,
+  data.housing&&data.housing.homes,
+  data.housing&&data.housing.facilities,
+  data.education&&data.education.facilities,
+  data.healthcare&&data.healthcare.facilities,
+  data.security&&data.security.facilities,
+  data.disaster&&data.disaster.facilities,
+  data.tourism&&data.tourism.facilities,
+  data.waterSystem&&data.waterSystem.facilities,
+  data.energySystem&&data.energySystem.facilities,
+  data.wasteSystem&&data.wasteSystem.facilities,
+  data.communications&&data.communications.facilities,
+  data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function covered(x,y){
+ return facilities().some(f=>{
+  const range=2+Math.floor((val(f.level)-1)/2);
+  return Math.hypot(x-f.x,y-f.y)<=range;
+ });
+}
+function calculate(){
+ const s=data.internetService;
+ let cap=0,q=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type],condition=Math.max(0,Math.min(100,val(f.condition??100)))/100;
+  const lv=Math.max(1,val(f.level)||1);
+  cap+=t.capacity*lv*condition;
+  q+=t.quality*lv*condition;
+ });
+ let cells=0;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(covered(x,y))cells++;
+ s.coverage=Math.round(cells/(N*N)*100);
+ s.quality=Math.round(q);
+ const demand=residentCount()*2+businessCount()*5;
+ const potential=Math.min(cap,demand||cap);
+ s.customers=Math.max(0,Math.floor(potential*(s.coverage/100)*(1+s.advertising*.04)*(1+s.research*.03)));
+}
+function residentCount(){
+ const a=data.housing&&data.housing.residents;
+ return Array.isArray(a)?a.length:0;
+}
+function businessCount(){
+ let count=0;
+ const arrays=[
+  data.industry&&data.industry.sites,
+  data.commerce&&data.commerce.facilities,
+  data.businesses
+ ];
+ arrays.forEach(a=>{if(Array.isArray(a))count+=a.length;});
+ return count;
+}
+function render(){
+ calculate();
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  else if(covered(x,y))el.classList.add("online");
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const s=data.internetService;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("customers").textContent=s.customers+"人";
+ $("quality").textContent=s.quality;
+ $("coverage").textContent=s.coverage+"%";
+ $("revenue").textContent=s.lastRevenue+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;
+ $("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(val(f.condition??100))+"%"+
+ "<br>基本接続容量："+t.capacity*f.level+"人";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;
+ render();
+ if(!f)notify(covered(x,y)?"通信サービス提供エリアです。":"未接続エリアです。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"internet_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100};
+ facilities().push(f);
+ selected=f.id;
+ save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const cost=300*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,val(f.condition)+10);
+ save();render();notify("施設をレベル"+f.level+"に強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const condition=val(f.condition??100);
+ if(condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;
+ save();render();notify("施設を修理しました。");
+}
+function activateService(){
+ const s=data.internetService;
+ if(!facilities().length){notify("先に施設を建設してください。");return;}
+ if(s.active){notify("サービスはすでに稼働しています。");return;}
+ const cost=400;
+ if(data.money<cost){notify("サービス開始費用400Gが必要です。");return;}
+ data.money-=cost;s.active=true;
+ save();render();notify("インターネットサービスを開始しました。");
+}
+function collectRevenue(){
+ const s=data.internetService;
+ if(!s.active){notify("先にサービスを開始してください。");return;}
+ const amount=Math.floor(s.customers*(2+s.level*.2));
+ if(amount<=0){notify("契約者がいません。施設や通信エリアを増やしてください。");return;}
+ data.money+=amount;s.totalRevenue+=amount;s.lastRevenue=amount;
+ save();render();notify(amount+"Gのサービス収益を回収しました。");
+}
+function advertise(){
+ const s=data.internetService,cost=500+s.advertising*300;
+ if(data.money<cost){notify("広告費用"+cost+"Gが必要です。");return;}
+ data.money-=cost;s.advertising++;
+ save();render();notify("広告キャンペーンを実施しました。");
+}
+function research(){
+ const s=data.internetService,cost=800+s.research*500;
+ if(data.money<cost){notify("研究費用"+cost+"Gが必要です。");return;}
+ data.money-=cost;s.research++;s.level++;
+ save();render();notify("通信技術を研究しました。研究レベル："+s.research);
+}
+function advanceDay(){
+ const s=data.internetService;
+ data.day++;
+ facilities().forEach(f=>f.condition=Math.max(0,val(f.condition??100)-1));
+ let income=0,upkeep=facilities().length*10;
+ if(s.active){
+  calculate();
+  income=Math.floor(s.customers*(1+s.level*.08));
+  data.money+=income;
+  s.totalRevenue+=income;
+  s.lastRevenue=income;
+  data.money=Math.max(0,data.money-upkeep);
+  notify("1日経過。自動収益："+income+"G、維持費："+upkeep+"G。");
+ }else{
+  s.lastRevenue=0;
+  notify("1日経過。サービス停止中です。");
+ }
+ save();render();
+}
+function showReport(){
+ calculate();
+ const s=data.internetService;
+ notify("【インターネット事業レポート】\n"+
+ "施設数："+facilities().length+"\n"+
+ "契約者："+s.customers+"人\n"+
+ "サービス品質："+s.quality+"\n"+
+ "接続率："+s.coverage+"%\n"+
+ "研究レベル："+s.research+"\n"+
+ "広告レベル："+s.advertising+"\n"+
+ "累計収益："+s.totalRevenue+"G\n"+
+ "稼働状態："+(s.active?"稼働中":"停止中"));
+}
+load();
+setupButtons();
+render();
+$("message").textContent=message;
+</script>
+</body>
+</html>
