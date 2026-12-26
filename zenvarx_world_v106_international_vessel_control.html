@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V106 — International Vessel Control</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.warn{color:#e6b37d;border-color:#815c42}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.stat strong{font-size:15px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V106</small>
+<h1>国際港湾・船舶入出港管制</h1>
+<p>船舶登録・入港申請・出港許可・港湾使用料管理</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>登録船舶</span><strong id="total">0</strong></div>
+<div class="stat"><span>港内船舶</span><strong id="inside">0</strong></div>
+<div class="stat"><span>港外船舶</span><strong id="outside">0</strong></div>
+<div class="stat"><span>入港回数</span><strong id="arrivals">0</strong></div>
+<div class="stat"><span>出港回数</span><strong id="departures">0</strong></div>
+<div class="stat"><span>港湾収入</span><strong id="income">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>管制対象船舶を登録</h2>
+<div class="grid">
+<div><label for="vesselName">船舶名</label><input id="vesselName" maxlength="32" placeholder="例：ZENVARX STAR"></div>
+<div><label for="vesselType">船舶種別</label>
+<select id="vesselType">
+<option value="cargo">貨物船</option>
+<option value="container">コンテナ船</option>
+<option value="passenger">旅客船</option>
+<option value="tanker">タンカー</option>
+<option value="other">その他</option>
+</select></div>
+<div><label for="homePort">所属港・地域</label><input id="homePort" maxlength="32" placeholder="所属港"></div>
+<div><label for="size">船舶規模</label>
+<select id="size">
+<option value="small">小型</option>
+<option value="medium">中型</option>
+<option value="large">大型</option>
+</select></div>
+</div>
+<div class="actions"><button id="register">船舶を登録</button></div>
+</section>
+
+<section class="panel">
+<h2>入出港申請・管制操作</h2>
+<div class="grid">
+<div><label for="shipSelect">対象船舶</label><select id="shipSelect"></select></div>
+<div><label for="portSelect">利用港湾</label><select id="portSelect"></select></div>
+<div><label for="origin">出発地・前港</label><input id="origin" maxlength="32" placeholder="出発地"></div>
+<div><label for="destination">目的地・次港</label><input id="destination" maxlength="32" placeholder="目的地"></div>
+</div>
+<div class="actions">
+<button id="arrival">入港を許可</button>
+<button id="departure" class="secondary">出港を許可</button>
+</div>
+<p class="note">入港時に港湾使用料を共通資金から差し引きます。出港時の追加料金はありません。船舶と港湾はV106内の管制記録として管理します。</p>
+</section>
+
+<section class="panel">
+<h2>船舶管制状況</h2>
+<div id="vesselList"></div>
+</section>
+
+<section class="panel">
+<h2>入出港履歴</h2>
+<div id="history"></div>
+<div class="actions">
+<button class="secondary" id="export">CSVを書き出す</button>
+<button class="danger" id="reset">V106データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V106 · INTERNATIONAL VESSEL CONTROL</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="internationalVesselControlV106";
+const $=id=>document.getElementById(id);
+let state={ships:[],history:[],nextId:1,arrivals:0,departures:0,income:0};
+const num=(v,min=0,max=1000000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+const sizes={small:"小型",medium:"中型",large:"大型"};
+const types={cargo:"貨物船",container:"コンテナ船",passenger:"旅客船",tanker:"タンカー",other:"その他"};
+const feeBySize={small:1000,medium:3000,large:6000};
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const r=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return r&&typeof r==="object"&&!Array.isArray(r)?r:{};
+ }catch(e){return {};}
+}
+function load(){
+ const raw=readRoot()[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   ships:Array.isArray(raw.ships)?raw.ships:[],
+   history:Array.isArray(raw.history)?raw.history:[],
+   nextId:num(raw.nextId,1),
+   arrivals:num(raw.arrivals),
+   departures:num(raw.departures),
+   income:num(raw.income)
+  };
+ }
+ state.ships=state.ships.filter(x=>x&&typeof x==="object").map(x=>({
+  id:num(x.id,1),name:String(x.name||"船舶").slice(0,32),
+  type:Object.hasOwn(types,x.type)?x.type:"other",
+  homePort:String(x.homePort||"").slice(0,32),
+  size:Object.hasOwn(sizes,x.size)?x.size:"small",
+  status:x.status==="inside"?"inside":"outside",
+  currentPortId:num(x.currentPortId),
+  currentPortName:String(x.currentPortName||"").slice(0,32),
+  origin:String(x.origin||"").slice(0,32),
+  destination:String(x.destination||"").slice(0,32)
+ }));
+ state.history=state.history.filter(x=>x&&typeof x==="object").slice(0,100);
+ state.nextId=Math.max(state.nextId,...state.ships.map(x=>x.id+1),1);
+}
+function save(){
+ const root=readRoot();root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function ports(){
+ const p=readRoot().internationalPortTradeV105;
+ if(!p||!Array.isArray(p.ports))return [];
+ return p.ports.filter(x=>x&&typeof x==="object").map(x=>({
+  id:num(x.id,1),name:String(x.name||"港湾"),
+  country:String(x.country||""),fee:num(x.fee)
+ }));
+}
+function money(){return num(readRoot().money);}
+function commitMoney(value){
+ const root=readRoot();root.money=num(value);root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("共通資金の保存に失敗しました。");return false;}
+}
+function history(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,100);
+}
+function register(){
+ const name=$("vesselName").value.trim(),home=$("homePort").value.trim();
+ if(!name||!home){say("船舶名と所属港を入力してください。");return;}
+ const s={id:state.nextId++,name,type:$("vesselType").value,homePort:home,size:$("size").value,status:"outside",currentPortId:0,currentPortName:"",origin:"",destination:""};
+ state.ships.unshift(s);history("船舶登録 #"+s.id+" "+name);
+ if(!save()){state.ships.shift();state.nextId--;state.history.shift();return;}
+ $("vesselName").value="";$("homePort").value="";
+ render();say("船舶を登録しました。");
+}
+function selectedShip(){return state.ships.find(s=>s.id===num($("shipSelect").value,1));}
+function selectedPort(){return ports().find(p=>p.id===num($("portSelect").value,1));}
+function arrival(){
+ const s=selectedShip(),p=selectedPort();
+ if(!s||!p){say("船舶と利用港湾を選択してください。");return;}
+ if(s.status==="inside"){say("この船舶はすでに港内にいます。");return;}
+ const fee=p.fee+feeBySize[s.size];
+ const current=money();
+ if(current<fee){say("共通資金が不足しています。必要額："+yen(fee));return;}
+ const old={...s},oldArrivals=state.arrivals,oldIncome=state.income;
+ s.status="inside";s.currentPortId=p.id;s.currentPortName=p.name;
+ s.origin=$("origin").value.trim()||s.homePort;
+ s.destination=$("destination").value.trim();
+ state.arrivals++;state.income+=fee;
+ history("入港許可 #"+s.id+" "+s.name+" / "+p.name+" 使用料 "+yen(fee));
+ if(!commitMoney(current-fee)){
+  Object.assign(s,old);state.arrivals=oldArrivals;state.income=oldIncome;state.history.shift();return;
+ }
+ render();say("入港を許可しました。港湾使用料 "+yen(fee)+" を精算しました。");
+}
+function departure(){
+ const s=selectedShip();
+ if(!s||s.status!=="inside"){say("港内にいる船舶を選択してください。");return;}
+ const destination=$("destination").value.trim();
+ if(!destination){say("出港先を入力してください。");return;}
+ const old={...s},oldCount=state.departures;
+ s.status="outside";s.origin=s.currentPortName;s.destination=destination;
+ s.currentPortId=0;s.currentPortName="";
+ state.departures++;
+ history("出港許可 #"+s.id+" "+s.name+" → "+destination);
+ if(!save()){
+  Object.assign(s,old);state.departures=oldCount;state.history.shift();return;
+ }
+ render();say("出港を許可しました。");
+}
+function fillSelect(id,items,old,makeLabel){
+ const el=$(id);el.replaceChildren();
+ for(const item of items){
+  const o=document.createElement("option");o.value=String(item.id);
+  o.textContent=makeLabel(item);el.append(o);
+ }
+ if(items.some(x=>String(x.id)===old))el.value=old;
+}
+function row(title,detail,right){
+ const r=document.createElement("div");r.className="item";
+ const a=document.createElement("div"),b=document.createElement("strong"),c=document.createElement("small"),d=document.createElement("span");
+ b.textContent=title;c.textContent=detail;d.textContent=right;
+ r.append(a,d);a.append(b,c);return r;
+}
+function render(){
+ $("total").textContent=state.ships.length;
+ $("inside").textContent=state.ships.filter(s=>s.status==="inside").length;
+ $("outside").textContent=state.ships.filter(s=>s.status==="outside").length;
+ $("arrivals").textContent=state.arrivals;
+ $("departures").textContent=state.departures;
+ $("income").textContent=yen(state.income);
+ const oldShip=$("shipSelect").value,oldPort=$("portSelect").value;
+ fillSelect("shipSelect",state.ships,oldShip,s=>"#"+s.id+" "+s.name);
+ fillSelect("portSelect",ports(),oldPort,p=>p.name+"（"+p.country+"）");
+ $("arrival").disabled=!state.ships.some(s=>s.status==="outside")||!ports().length;
+ $("departure").disabled=!state.ships.some(s=>s.status==="inside");
+ const list=$("vesselList");list.replaceChildren();
+ if(!state.ships.length){const e=document.createElement("div");e.className="empty";e.textContent="登録船舶はありません。";list.append(e);}
+ for(const s of state.ships){
+  const status=s.status==="inside"?"港内":"港外";
+  const place=s.status==="inside"?s.currentPortName:"次の目的地："+(s.destination||"未設定");
+  list.append(row("#"+s.id+" "+s.name,types[s.type]+" ・ "+sizes[s.size]+" ・ 所属 "+s.homePort+" ・ "+place,status));
+ }
+ const hist=$("history");hist.replaceChildren();
+ if(!state.history.length){const e=document.createElement("div");e.className="empty";e.textContent="履歴はありません。";hist.append(e);}
+ for(const h of state.history)hist.append(row(String(h.text||""),String(h.at||""),""));
+}
+function exportCSV(){
+ const rows=[["ID","船舶名","種別","所属港","規模","状態","現在港","出発地","目的地"]];
+ for(const s of state.ships)rows.push([s.id,s.name,types[s.type],s.homePort,sizes[s.size],s.status==="inside"?"港内":"港外",s.currentPortName,s.origin,s.destination]);
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v106_vessel_control.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V106の船舶管制データだけを初期化します。共通資金・V105港湾データは変更しません。よろしいですか？"))return;
+ const old=state;
+ state={ships:[],history:[],nextId:1,arrivals:0,departures:0,income:0};
+ if(!save()){state=old;return;}
+ render();say("V106データを初期化しました。");
+}
+$("register").addEventListener("click",register);
+$("arrival").addEventListener("click",arrival);
+$("departure").addEventListener("click",departure);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
