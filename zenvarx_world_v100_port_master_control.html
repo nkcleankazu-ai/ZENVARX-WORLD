@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V100 — Port Master Control</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#ef8585}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:19px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:11px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.pill.warn{border-color:#815c42;color:#e6b37d}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:16px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V100</small>
+<h1>港湾総合運営・統合管制</h1>
+<p>港湾施設・船舶・貨物・通関・荷役・警備の統合ダッシュボード</p>
+</header>
+
+<main>
+<section class="stats">
+<div class="stat"><span>港内船舶</span><strong id="shipsInside">0</strong></div>
+<div class="stat"><span>ヤード在庫</span><strong id="yardStock">0</strong></div>
+<div class="stat"><span>クレーン能力</span><strong id="craneCapacity">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>港湾総合ステータス</h2>
+<div class="stats">
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+<div class="stat"><span>通関完了</span><strong id="cleared">0</strong></div>
+<div class="stat"><span>警備レベル</span><strong id="security">1</strong></div>
+</div>
+<p class="note">各バージョンの保存データを読み取り、港湾運営状況をまとめて表示します。統合画面からの操作は、このV100で実装した港湾施設拡張と運営記録に限定されます。</p>
+</section>
+
+<section class="panel">
+<h2>港湾施設一覧</h2>
+<div id="facilityList"></div>
+</section>
+
+<section class="panel">
+<h2>港湾施設の新規建設</h2>
+<div class="grid">
+<div><label for="facilityType">建設する施設</label>
+<select id="facilityType">
+<option value="warehouse">貨物倉庫 — ¥120,000</option>
+<option value="berth">船舶バース — ¥180,000</option>
+<option value="security">警備施設 — ¥150,000</option>
+<option value="terminal">コンテナターミナル — ¥250,000</option>
+<option value="repair">船舶整備ドック — ¥300,000</option>
+</select></div>
+<div><label for="facilityName">施設名</label><input id="facilityName" maxlength="32" placeholder="施設名を入力"></div>
+</div>
+<div class="actions"><button id="buildBtn">施設を建設</button></div>
+</section>
+
+<section class="panel">
+<h2>港湾運営記録</h2>
+<div id="operations"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">データ更新</button><button class="danger" id="resetBtn">V100記録のみ初期化</button></div>
+<p id="message"></p>
+</section>
+
+<footer>ZENVARX WORLD V100 · PORT MASTER CONTROL</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portMasterControlV100";
+const $=id=>document.getElementById(id);
+const SPECS={
+ warehouse:{name:"貨物倉庫",price:120000,capacity:200},
+ berth:{name:"船舶バース",price:180000,capacity:1},
+ security:{name:"警備施設",price:150000,capacity:1},
+ terminal:{name:"コンテナターミナル",price:250000,capacity:300},
+ repair:{name:"船舶整備ドック",price:300000,capacity:1}
+};
+let root={};
+let state={facilities:[],nextId:1,history:[]};
+const num=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function message(s){$("message").textContent=s;}
+function readRoot(){
+ try{
+  const parsed=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{};
+ }catch(e){return {};}
+}
+function load(){
+ root=readRoot();
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   facilities:Array.isArray(raw.facilities)?raw.facilities:[],
+   nextId:num(raw.nextId,1),
+   history:Array.isArray(raw.history)?raw.history.slice(-50):[]
+  };
+ }
+ state.facilities=state.facilities.filter(f=>f&&SPECS[f.type]).map(f=>({
+  id:num(f.id,1),type:f.type,name:String(f.name||SPECS[f.type].name).slice(0,32),
+  level:num(f.level,1,10),active:f.active!==false
+ }));
+ state.nextId=Math.max(state.nextId,...state.facilities.map(f=>f.id+1),1);
+}
+function save(){
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){message("保存できませんでした。");}
+}
+function money(){return num(root.money);}
+function addHistory(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,50);
+}
+function count(type){
+ return state.facilities.filter(f=>f.type===type&&f.active).length;
+}
+function getYardStock(){
+ const yard=root.containerTerminalYardV96;
+ if(!yard||!yard.stock||typeof yard.stock!=="object")return 0;
+ return Object.values(yard.stock).reduce((s,v)=>s+num(v),0);
+}
+function getShipCount(){
+ const v=root.portSecurityControlV99;
+ if(!v||!Array.isArray(v.ships))return 0;
+ return v.ships.filter(s=>s&&s.status==="inside").length;
+}
+function getCraneCapacity(){
+ const v=root.portCraneOperationsV97;
+ if(!v||!Array.isArray(v.cranes))return 0;
+ return v.cranes.reduce((s,c)=>{
+  if(!c||c.active===false)return s;
+  const caps={small:20,medium:60,large:150};
+  const cap=caps[c.type]||0;
+  return s+Math.floor(cap*num(c.condition,0,100)/100);
+ },0);
+}
+function getCleared(){
+ const v=root.customsInspectionV98;
+ return v&&Array.isArray(v.cases)?v.cases.filter(c=>c&&c.status==="cleared").length:0;
+}
+function getSecurity(){
+ const v=root.portSecurityControlV99;
+ return v?num(v.securityLevel,1,10):1;
+}
+function render(){
+ $("money").textContent=yen(money());
+ $("shipsInside").textContent=getShipCount();
+ $("yardStock").textContent=getYardStock();
+ $("craneCapacity").textContent=getCraneCapacity()+" 個/回";
+ $("cleared").textContent=getCleared();
+ $("security").textContent=getSecurity();
+ $("buildBtn").disabled=money()<SPECS[$("facilityType").value].price;
+ $("facilityList").replaceChildren();
+ if(!state.facilities.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="V100で建設した施設はありません。";$("facilityList").append(e);
+ }else{
+  for(const f of state.facilities){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");title.textContent="#"+f.id+" "+f.name;
+   const detail=document.createElement("small");detail.textContent=SPECS[f.type].name+"・レベル "+f.level+"・"+(f.active?"稼働中":"停止中");
+   info.append(title,detail);
+   const actions=document.createElement("div");actions.className="actions";
+   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=f.active?"停止":"稼働";
+   toggle.addEventListener("click",()=>toggleFacility(f.id));
+   actions.append(toggle);
+   row.append(info,actions);$("facilityList").append(row);
+  }
+ }
+ $("operations").replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="運営記録はありません。";$("operations").append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);$("operations").append(row);
+  }
+ }
+}
+function build(){
+ const type=$("facilityType").value;
+ const spec=SPECS[type];
+ if(!spec){message("施設タイプが不正です。");return;}
+ const name=$("facilityName").value.trim()||spec.name;
+ if(money()<spec.price){message("共通資金が不足しています。");return;}
+ root=readRoot();
+ const currentMoney=num(root.money);
+ if(currentMoney<spec.price){message("共通資金が不足しています。");return;}
+ root.money=currentMoney-spec.price;
+ state.facilities.push({id:state.nextId++,type,name,level:1,active:true});
+ addHistory(spec.name+"「"+name+"」を建設");
+ save();render();message("施設を建設しました。");
+ $("facilityName").value="";
+}
+function toggleFacility(id){
+ const f=state.facilities.find(x=>x.id===id);
+ if(!f)return;
+ f.active=!f.active;
+ addHistory(f.name+(f.active?"を稼働":"を停止"));
+ save();render();message("施設状態を更新しました。");
+}
+function reset(){
+ if(!confirm("V100の施設と履歴だけを初期化します。共通資金や他バージョンのデータは変更しません。よろしいですか？"))return;
+ state={facilities:[],nextId:1,history:[]};
+ save();render();message("V100データを初期化しました。");
+}
+$("facilityType").addEventListener("change",render);
+$("buildBtn").addEventListener("click",build);
+$("refreshBtn").addEventListener("click",()=>{load();render();message("各バージョンの保存データを再読込しました。");});
+$("resetBtn").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
