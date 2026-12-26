@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V102 — Port Profit Analysis</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.positive{color:var(--green)}
+.negative{color:var(--red)}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.stat strong{font-size:15px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V102</small>
+<h1>港湾運航コスト・収益分析</h1>
+<p>航海記録・運航費・収益・利益率を管理する経営分析システム</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>航海記録数</span><strong id="voyageCount">0</strong></div>
+<div class="stat"><span>総運航費</span><strong id="totalCost">¥0</strong></div>
+<div class="stat"><span>総売上</span><strong id="totalRevenue">¥0</strong></div>
+<div class="stat"><span>営業損益</span><strong id="profit">¥0</strong></div>
+<div class="stat"><span>平均利益率</span><strong id="margin">0%</strong></div>
+<div class="stat"><span>黒字航海</span><strong id="profitable">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>収益記録を追加</h2>
+<div class="grid">
+<div><label for="voyageName">航海・案件名</label><input id="voyageName" maxlength="40" placeholder="例：東方貿易航海"></div>
+<div><label for="shipName">船舶名</label><input id="shipName" maxlength="32" placeholder="船舶名"></div>
+<div><label for="routeName">航路</label><input id="routeName" maxlength="50" placeholder="出発港 → 到着港"></div>
+<div><label for="recordDay">ゲーム内日数</label><input id="recordDay" type="number" min="0" value="1"></div>
+<div><label for="revenue">売上金額</label><input id="revenue" type="number" min="0" max="1000000000" value="100000"></div>
+<div><label for="fuelCost">燃料費</label><input id="fuelCost" type="number" min="0" max="1000000000" value="15000"></div>
+<div><label for="crewCost">乗組員費</label><input id="crewCost" type="number" min="0" max="1000000000" value="10000"></div>
+<div><label for="portCost">港湾・荷役費</label><input id="portCost" type="number" min="0" max="1000000000" value="5000"></div>
+<div><label for="otherCost">その他費用</label><input id="otherCost" type="number" min="0" max="1000000000" value="0"></div>
+</div>
+<div class="actions"><button id="addRecord">収益記録を保存</button></div>
+<p class="note">ここで登録した売上・費用は分析専用です。共通資金やV101の航海費用には加算・減算されません。</p>
+</section>
+
+<section class="panel">
+<h2>経営分析</h2>
+<div class="stats">
+<div class="stat"><span>1航海平均売上</span><strong id="averageRevenue">¥0</strong></div>
+<div class="stat"><span>1航海平均費用</span><strong id="averageCost">¥0</strong></div>
+<div class="stat"><span>1航海平均利益</span><strong id="averageProfit">¥0</strong></div>
+</div>
+<div style="margin-top:15px">
+<label>売上と費用の比較</label>
+<div class="item"><span>総売上</span><strong id="barRevenue">¥0</strong></div>
+<div class="item"><span>総費用</span><strong id="barCost">¥0</strong></div>
+<div class="item"><span>損益</span><strong id="barProfit">¥0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>航海別収益一覧</h2>
+<div id="recordList"></div>
+</section>
+
+<section class="panel">
+<h2>データ管理</h2>
+<div class="actions">
+<button class="secondary" id="exportBtn">CSVを書き出す</button>
+<button class="danger" id="resetBtn">V102データ初期化</button>
+</div>
+<p class="note">CSVはこの画面で登録した分析記録のみを書き出します。初期化しても他バージョンのデータは変更しません。</p>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V102 · PORT PROFIT ANALYSIS</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portProfitAnalysisV102";
+const $=id=>document.getElementById(id);
+let records=[];
+let nextId=1;
+
+const number=(v,min=0,max=1000000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+number(v).toLocaleString("ja-JP");
+const sum=(a,k)=>a.reduce((n,x)=>n+number(x[k]),0);
+
+function message(t){$("message").textContent=t;}
+function load(){
+ try{
+  const root=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  const raw=root&&root[KEY];
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+   records=Array.isArray(raw.records)?raw.records:[];
+   nextId=number(raw.nextId,1);
+  }
+ }catch(e){records=[];nextId=1;}
+ records=records.filter(r=>r&&typeof r==="object").map(r=>({
+  id:number(r.id,1),
+  name:String(r.name||"航海").slice(0,40),
+  ship:String(r.ship||"").slice(0,32),
+  route:String(r.route||"").slice(0,50),
+  day:number(r.day),
+  revenue:number(r.revenue),
+  fuel:number(r.fuel),
+  crew:number(r.crew),
+  port:number(r.port),
+  other:number(r.other),
+  created:String(r.created||"")
+ }));
+ nextId=Math.max(nextId,...records.map(r=>r.id+1),1);
+}
+function save(){
+ try{
+  const root=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  if(!root||typeof root!=="object"||Array.isArray(root))throw new Error("invalid");
+  root[KEY]={records,nextId};
+  localStorage.setItem(ROOT_KEY,JSON.stringify(root));
+  return true;
+ }catch(e){message("保存に失敗しました。ブラウザの保存容量を確認してください。");return false;}
+}
+function cost(r){return r.fuel+r.crew+r.port+r.other;}
+function profit(r){return r.revenue-cost(r);}
+function addRecord(){
+ const name=$("voyageName").value.trim();
+ const ship=$("shipName").value.trim();
+ const route=$("routeName").value.trim();
+ if(!name||!ship||!route){message("航海名・船舶名・航路を入力してください。");return;}
+ const r={
+  id:nextId++,name,ship,route,
+  day:number($("recordDay").value),
+  revenue:number($("revenue").value),
+  fuel:number($("fuelCost").value),
+  crew:number($("crewCost").value),
+  port:number($("portCost").value),
+  other:number($("otherCost").value),
+  created:new Date().toLocaleString("ja-JP")
+ };
+ records.unshift(r);
+ if(!save()){records.shift();nextId--;return;}
+ ["voyageName","shipName","routeName"].forEach(id=>$(id).value="");
+ render();message("収益記録を保存しました。");
+}
+function render(){
+ const totalRevenue=sum(records,"revenue");
+ const totalCost=records.reduce((n,r)=>n+cost(r),0);
+ const totalProfit=totalRevenue-totalCost;
+ const count=records.length;
+ const profitable=records.filter(r=>profit(r)>0).length;
+ const margin=totalRevenue>0?(totalProfit/totalRevenue*100):0;
+ $("voyageCount").textContent=count;
+ $("totalCost").textContent=yen(totalCost);
+ $("totalRevenue").textContent=yen(totalRevenue);
+ $("profit").textContent=yen(totalProfit);
+ $("profit").className=totalProfit>=0?"positive":"negative";
+ $("margin").textContent=margin.toFixed(1)+"%";
+ $("profitable").textContent=profitable;
+ $("averageRevenue").textContent=yen(count?totalRevenue/count:0);
+ $("averageCost").textContent=yen(count?totalCost/count:0);
+ $("averageProfit").textContent=yen(count?totalProfit/count:0);
+ $("barRevenue").textContent=yen(totalRevenue);
+ $("barCost").textContent=yen(totalCost);
+ $("barProfit").textContent=yen(totalProfit);
+ $("barProfit").className=totalProfit>=0?"positive":"negative";
+ const list=$("recordList");
+ list.replaceChildren();
+ if(!count){
+  const e=document.createElement("div");e.className="empty";e.textContent="収益記録はまだありません。";list.append(e);
+  return;
+ }
+ for(const r of records){
+  const row=document.createElement("div");row.className="item";
+  const info=document.createElement("div");
+  const title=document.createElement("strong");title.textContent="#"+r.id+" "+r.name;
+  const detail=document.createElement("small");
+  detail.textContent=r.ship+" ・ "+r.route+" ・ "+r.day+"日目";
+  const figures=document.createElement("small");
+  figures.textContent="売上 "+yen(r.revenue)+" / 費用 "+yen(cost(r));
+  info.append(title,detail,figures);
+  const side=document.createElement("div");
+  side.style.textAlign="right";
+  const result=document.createElement("strong");
+  result.textContent=yen(profit(r));
+  result.className=profit(r)>=0?"positive":"negative";
+  const del=document.createElement("button");
+  del.className="secondary";del.textContent="削除";del.style.marginTop="6px";
+  del.addEventListener("click",()=>deleteRecord(r.id));
+  side.append(result,del);
+  row.append(info,side);list.append(row);
+ }
+}
+function deleteRecord(id){
+ const old=records;
+ records=records.filter(r=>r.id!==id);
+ if(!save()){records=old;return;}
+ render();message("記録を削除しました。");
+}
+function csv(){
+ const headers=["ID","航海名","船舶名","航路","ゲーム内日数","売上","燃料費","乗組員費","港湾荷役費","その他費用","総費用","利益","登録日時"];
+ const rows=records.map(r=>[r.id,r.name,r.ship,r.route,r.day,r.revenue,r.fuel,r.crew,r.port,r.other,cost(r),profit(r),r.created]);
+ const quote=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const content="\uFEFF"+[headers,...rows].map(row=>row.map(quote).join(",")).join("\r\n");
+ const blob=new Blob([content],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v102_profit_analysis.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ message("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V102の分析記録だけを初期化します。よろしいですか？"))return;
+ const oldRecords=records,oldNext=nextId;
+ records=[];nextId=1;
+ if(!save()){records=oldRecords;nextId=oldNext;return;}
+ render();message("V102の分析記録を初期化しました。");
+}
+$("addRecord").addEventListener("click",addRecord);
+$("exportBtn").addEventListener("click",csv);
+$("resetBtn").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
