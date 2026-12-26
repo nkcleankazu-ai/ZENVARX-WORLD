@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V60 — City Entertainment System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V60</b><span>CITY ENTERTAINMENT SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>エンターテインメント都市マップ</h3>
+<div id="map"></div>
+<p class="muted">映画館・遊園地・ライブ会場などを建設し、住民と来訪者が楽しめる街をつくろう。</p>
+</div>
+<div class="panel">
+<h3>娯楽施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>都市エンタメ状況</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>娯楽評価</small><strong id="rating">0</strong></div>
+<div class="stat"><small>来場者</small><strong id="visitors">0人</strong></div>
+<div class="stat"><small>満足度</small><strong id="satisfaction">50</strong></div>
+<div class="stat"><small>日次収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openFacility()">営業開始</button>
+<button class="wide" onclick="closeFacility()">休業する</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>イベント・集客</h3>
+<div class="buttons">
+<button onclick="holdFestival()">街のフェス開催</button>
+<button onclick="runCampaign()">集客キャンペーン</button>
+<button onclick="supportCreators()">出演者・制作者支援</button>
+<button onclick="collectIncome()">収益を回収</button>
+<button class="wide" onclick="showReport()">娯楽都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">娯楽都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ cinema:{name:"映画館",icon:"🎬",cost:900,visitors:100,rating:14,income:45},
+ amusement:{name:"遊園地",icon:"🎡",cost:1800,visitors:220,rating:25,income:90},
+ live:{name:"ライブ会場",icon:"🎤",cost:1200,visitors:150,rating:20,income:65},
+ arcade:{name:"ゲームセンター",icon:"🕹️",cost:650,visitors:90,rating:12,income:40},
+ bowling:{name:"ボウリング場",icon:"🎳",cost:800,visitors:110,rating:13,income:48},
+ aquarium:{name:"水族館",icon:"🐠",cost:1600,visitors:190,rating:23,income:80}
+};
+let data={money:5000,day:1,entertainment:{}};
+let selected=null,mode="select",message="娯楽都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.entertainment&&typeof data.entertainment==="object"?data.entertainment:{};
+ data.entertainment={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))):[],
+  rating:Math.max(0,n(o.rating)),
+  visitors:Math.max(0,n(o.visitors)),
+  satisfaction:Math.max(0,Math.min(100,n(o.satisfaction)||50)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome)),
+  festivals:Math.max(0,n(o.festivals)),
+  campaigns:Math.max(0,n(o.campaigns)),
+  creatorSupport:Math.max(0,n(o.creatorSupport))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.entertainment.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.communications&&data.communications.facilities,data.internetService&&data.internetService.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const e=data.entertainment;let rating=0,visitors=0,income=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type],condition=Math.max(0,Math.min(100,n(f.condition??100)))/100,level=Math.max(1,n(f.level)||1);
+  if(f.open){rating+=t.rating*level*condition;visitors+=t.visitors*level*condition;income+=t.income*level*condition;}
+ });
+ e.rating=Math.round(rating+e.festivals*2+e.campaigns+e.creatorSupport*2);
+ e.visitors=Math.floor(visitors);
+ return {rating:e.rating,visitors:e.visitors,income:Math.floor(income)};
+}
+function render(){
+ const c=calculate();$("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));$("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("rating").textContent=c.rating;$("visitors").textContent=c.visitors+"人";
+ $("satisfaction").textContent=data.entertainment.satisfaction;
+ $("income").textContent=data.entertainment.lastIncome+"G";$("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(n(f.condition??100))+"%<br>状態："+(f.open?"営業中":"休業中")+
+ "<br>基本来場者："+t.visitors*f.level+"人";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"ent_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=450*f.level;if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,n(f.condition)+10);
+ save();render();notify("娯楽施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const condition=n(f.condition??100);if(condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openFacility(){
+ const f=facilities().find(v=>v.id===selected);if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに営業中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"の営業を開始しました。");
+}
+function closeFacility(){
+ const f=facilities().find(v=>v.id===selected);if(!f){notify("施設を選択してください。");return;}
+ if(!f.open){notify("すでに休業中です。");return;}
+ f.open=false;save();render();notify("施設を休業しました。");
+}
+function holdFestival(){
+ const cost=1200;if(data.money<cost){notify("フェス開催には1200G必要です。");return;}
+ const c=calculate();if(c.visitors<=0){notify("営業中の娯楽施設がありません。");return;}
+ data.money-=cost;data.entertainment.festivals++;
+ data.entertainment.satisfaction=Math.min(100,data.entertainment.satisfaction+5);
+ save();render();notify("街のフェスを開催しました。来場者基盤："+c.visitors+"人。");
+}
+function runCampaign(){
+ const e=data.entertainment,cost=350+e.campaigns*150;
+ if(data.money<cost){notify("キャンペーン費用が足りません。");return;}
+ data.money-=cost;e.campaigns++;
+ e.satisfaction=Math.min(100,e.satisfaction+2);
+ save();render();notify("集客キャンペーンを実施しました。");
+}
+function supportCreators(){
+ const e=data.entertainment,cost=600+e.creatorSupport*200;
+ if(data.money<cost){notify("支援費用が足りません。");return;}
+ data.money-=cost;e.creatorSupport++;
+ e.satisfaction=Math.min(100,e.satisfaction+3);
+ save();render();notify("出演者・制作者を支援しました。");
+}
+function collectIncome(){
+ const e=data.entertainment,c=calculate();
+ if(c.income<=0){notify("営業中の施設がありません。");return;}
+ data.money+=c.income;e.totalIncome+=c.income;e.lastIncome=c.income;
+ save();render();notify("娯楽事業の収益 "+c.income+"G を回収しました。");
+}
+function advanceDay(){
+ const e=data.entertainment;data.day++;
+ facilities().forEach(f=>f.condition=Math.max(0,n(f.condition??100)-(f.open?2:1)));
+ const c=calculate(),upkeep=facilities().filter(f=>f.open).length*18,income=Math.floor(c.income*.5);
+ data.money+=income;data.money=Math.max(0,data.money-upkeep);
+ e.lastIncome=income;e.totalIncome+=income;
+ e.satisfaction=Math.max(0,Math.min(100,e.satisfaction+(c.visitors>0?1:-1)));
+ save();render();notify("1日経過。娯楽収益："+income+"G、運営費："+upkeep+"G。");
+}
+function showReport(){
+ const e=data.entertainment,c=calculate();
+ notify("【エンターテインメント都市レポート】\n"+
+ "施設数："+facilities().length+"件\n営業中："+facilities().filter(f=>f.open).length+"件\n"+
+ "娯楽評価："+c.rating+"\n来場者："+c.visitors+"人\n満足度："+e.satisfaction+
+ "\nフェス開催："+e.festivals+"回\n集客キャンペーン："+e.campaigns+"回\n制作者支援："+e.creatorSupport+"回\n累計収益："+e.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
