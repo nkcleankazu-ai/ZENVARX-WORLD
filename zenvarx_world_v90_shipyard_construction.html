@@ -1,0 +1,486 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V90 — Shipyard Construction</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px}
+button,select,input{font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff;max-width:100%}
+button{background:#24699b;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:180px;overflow:auto;white-space:pre-line}
+.bar{height:9px;background:#0b1928;border-radius:9px;overflow:hidden;margin-top:6px}
+.bar span{display:block;height:100%;background:#43a9df}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V90</h1>
+<p>SHIPYARD CONSTRUCTION — 造船所・船舶建造システム</p>
+</header>
+<main>
+<section class="panel">
+<h2>造船会社の経営状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>保有船舶</small><strong id="ships">0</strong></div>
+<div class="stat"><small>建造中</small><strong id="building">0</strong></div>
+<div class="stat"><small>造船所レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>建造累計</small><strong id="built">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>造船所の拡張</h2>
+<div class="item"><div><b>造船所レベル</b><small>同時建造数と建造速度を向上</small></div><strong id="yardLevel">Lv.1</strong></div>
+<div class="item"><div><b>最大同時建造数</b><small>造船所の生産能力</small></div><strong id="slots">1隻</strong></div>
+<div class="controls">
+<button id="upgradeYard">造船所を拡張</button>
+</div>
+<p class="muted" id="upgradeInfo"></p>
+</section>
+
+<section class="panel">
+<h2>船舶の新規建造</h2>
+<div class="item"><div><b>小型貨物船</b><small>積載量100・建造2日・建造費8,000 G</small></div><button data-build="small">建造</button></div>
+<div class="item"><div><b>中型貨物船</b><small>積載量300・建造3日・建造費22,000 G</small></div><button data-build="medium">建造</button></div>
+<div class="item"><div><b>大型貨物船</b><small>積載量700・建造4日・建造費50,000 G</small></div><button data-build="large">建造</button></div>
+<p class="muted">建造費用は発注時に支払います。完成した船舶はV90の保有船団に登録されます。</p>
+</section>
+
+<section class="panel">
+<h2>建造工程</h2>
+<div id="orders"></div>
+<div class="controls">
+<button id="advance" class="secondary">建造を1日進める</button>
+</div>
+<p class="muted">建造日数は造船所レベルに応じて短縮されます。</p>
+</section>
+
+<section class="panel">
+<h2>保有船舶・船舶修理</h2>
+<label for="shipSelect">修理する船舶</label>
+<select id="shipSelect"></select>
+<div class="stats">
+<div class="stat"><small>船舶の耐久度</small><strong id="condition">--</strong></div>
+<div class="stat"><small>修理費用</small><strong id="repairCost">0 G</strong></div>
+</div>
+<div class="bar"><span id="conditionBar" style="width:100%"></span></div>
+<div class="controls">
+<button id="repair">選択した船舶を修理</button>
+<button id="repairAll" class="secondary">全船舶を修理</button>
+</div>
+<div id="fleet"></div>
+</section>
+
+<section class="panel">
+<h2>船舶性能の強化</h2>
+<label for="upgradeShip">強化する船舶</label>
+<select id="upgradeShip"></select>
+<div class="item"><div><b>積載能力強化</b><small>積載量を20%増加・費用5,000 G</small></div><button id="capacityUpgrade">強化</button></div>
+<div class="item"><div><b>耐久性能強化</b><small>最大耐久度を20増加・費用4,000 G</small></div><button id="durabilityUpgrade">強化</button></div>
+<div class="item"><div><b>燃費性能強化</b><small>航行コストを10%軽減・費用6,000 G</small></div><button id="fuelUpgrade">強化</button></div>
+<p class="muted">強化は船舶ごとに管理されます。</p>
+</section>
+
+<section class="panel">
+<h2>造船所の経営</h2>
+<div class="stats">
+<div class="stat"><small>建造費累計</small><strong id="constructionCost">0 G</strong></div>
+<div class="stat"><small>修理費累計</small><strong id="repairTotal">0 G</strong></div>
+</div>
+<div class="controls">
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V90データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>造船所の運営記録</h2>
+<div class="log" id="logs"></div>
+</section>
+</main>
+<footer>ZENVARX WORLD V90 · SHIPYARD CONSTRUCTION</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const MODULE="shipyardConstructionV90";
+
+const shipTypes={
+ small:{name:"小型貨物船",capacity:100,cost:8000,days:2},
+ medium:{name:"中型貨物船",capacity:300,cost:22000,days:3},
+ large:{name:"大型貨物船",capacity:700,cost:50000,days:4}
+};
+
+function loadRoot(){
+ try{
+  const value=JSON.parse(localStorage.getItem(KEY)||"{}");
+  return value&&typeof value==="object"?value:{};
+ }catch(e){return {}}
+}
+
+let root=loadRoot();
+if(!root.inventory)root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function newState(){
+ return {
+  yardLevel:1,
+  ships:[],
+  orders:[],
+  nextShipId:1,
+  nextOrderId:1,
+  built:0,
+  constructionCost:0,
+  repairTotal:0,
+  logs:["V90造船所を開設しました。"]
+ };
+}
+
+let state=root[MODULE]&&typeof root[MODULE]==="object"
+ ?root[MODULE]:newState();
+
+if(!Array.isArray(state.ships))state.ships=[];
+if(!Array.isArray(state.orders))state.orders=[];
+if(!Array.isArray(state.logs))state.logs=[];
+state.yardLevel=Math.max(1,number(state.yardLevel)||1);
+state.nextShipId=Math.max(1,number(state.nextShipId)||1);
+state.nextOrderId=Math.max(1,number(state.nextOrderId)||1);
+
+function number(v){return Math.floor(Number(v)||0)}
+function money(v){return number(v).toLocaleString("ja-JP")+" G"}
+function maxSlots(){return Math.min(4,state.yardLevel)}
+function constructionDays(type){
+ return Math.max(1,shipTypes[type].days-Math.floor((state.yardLevel-1)/2));
+}
+function log(message){
+ state.logs.unshift("DAY "+root.day+"： "+message);
+ state.logs=state.logs.slice(0,35);
+}
+function save(){
+ root[MODULE]=state;
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。");
+  return false;
+ }
+}
+function setMoney(value){
+ root.money=Math.max(0,number(value));
+}
+function repairPrice(ship){
+ return Math.ceil(Math.max(0,ship.maxCondition-ship.condition)*35);
+}
+function selectedShip(){
+ const id=Number(document.getElementById("shipSelect").value);
+ return state.ships.find(s=>s.id===id);
+}
+function selectedUpgradeShip(){
+ const id=Number(document.getElementById("upgradeShip").value);
+ return state.ships.find(s=>s.id===id);
+}
+function createShip(type){
+ const spec=shipTypes[type];
+ const id=state.nextShipId++;
+ return {
+  id:id,
+  type:type,
+  name:spec.name,
+  capacity:spec.capacity,
+  maxCondition:100,
+  condition:100,
+  fuelLevel:0,
+  capacityLevel:0,
+  durabilityLevel:0,
+  status:"待機中"
+ };
+}
+function render(){
+ document.getElementById("money").textContent=money(root.money);
+ document.getElementById("day").textContent=root.day;
+ document.getElementById("ships").textContent=state.ships.length;
+ document.getElementById("building").textContent=state.orders.length;
+ document.getElementById("level").textContent=state.yardLevel;
+ document.getElementById("built").textContent=state.built;
+ document.getElementById("yardLevel").textContent="Lv."+state.yardLevel;
+ document.getElementById("slots").textContent=maxSlots()+"隻";
+ document.getElementById("constructionCost").textContent=money(state.constructionCost);
+ document.getElementById("repairTotal").textContent=money(state.repairTotal);
+ document.getElementById("upgradeInfo").textContent=
+  "次回拡張費用："+money(state.yardLevel*12000)+
+  " ／ 同時建造可能数："+maxSlots()+"隻";
+
+ const orders=document.getElementById("orders");
+ orders.replaceChildren();
+ if(!state.orders.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="現在建造中の船舶はありません。";
+  orders.append(empty);
+ }
+ state.orders.forEach(order=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("div");
+  const title=document.createElement("b");
+  title.textContent=order.name+" #"+order.id;
+  const sub=document.createElement("small");
+  sub.textContent="完成まで残り "+order.remaining+"日";
+  left.append(title,sub);
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent="建造中";
+  row.append(left,tag);
+  orders.append(row);
+ });
+
+ updateShipSelect("shipSelect",selectedShip()?.id);
+ updateShipSelect("upgradeShip",selectedUpgradeShip()?.id);
+
+ const fleet=document.getElementById("fleet");
+ fleet.replaceChildren();
+ if(!state.ships.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="完成した船舶はまだありません。";
+  fleet.append(empty);
+ }
+ state.ships.forEach(ship=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("div");
+  const title=document.createElement("b");
+  title.textContent=ship.name+" #"+ship.id;
+  const sub=document.createElement("small");
+  sub.textContent="積載 "+ship.capacity+" ／ 耐久 "+ship.condition+
+   "/"+ship.maxCondition+" ／ "+ship.status;
+  left.append(title,sub);
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent="保有";
+  row.append(left,tag);
+  fleet.append(row);
+ });
+ updateRepairInfo();
+ document.getElementById("logs").textContent=state.logs.join("\n");
+}
+function updateShipSelect(id,preferredId){
+ const select=document.getElementById(id);
+ select.replaceChildren();
+ state.ships.forEach(ship=>{
+  const option=document.createElement("option");
+  option.value=String(ship.id);
+  option.textContent=ship.name+" #"+ship.id;
+  select.append(option);
+ });
+ if(preferredId!==undefined&&preferredId!==null&&
+  [...select.options].some(o=>o.value===String(preferredId))){
+  select.value=String(preferredId);
+ }
+}
+function updateRepairInfo(){
+ const ship=selectedShip();
+ document.getElementById("condition").textContent=
+  ship?ship.condition+"/"+ship.maxCondition:"--";
+ document.getElementById("repairCost").textContent=
+  ship?money(repairPrice(ship)):"0 G";
+ document.getElementById("conditionBar").style.width=
+  ship?Math.max(0,ship.condition/ship.maxCondition*100)+"%":"0%";
+ document.getElementById("repair").disabled=!ship||ship.condition>=ship.maxCondition;
+ document.getElementById("repairAll").disabled=
+  !state.ships.some(s=>s.condition<s.maxCondition);
+ const hasShip=!!selectedUpgradeShip();
+ document.getElementById("capacityUpgrade").disabled=!hasShip;
+ document.getElementById("durabilityUpgrade").disabled=!hasShip;
+ document.getElementById("fuelUpgrade").disabled=!hasShip;
+}
+function build(type){
+ const spec=shipTypes[type];
+ if(!spec)return;
+ if(state.orders.length>=maxSlots()){
+  alert("造船所の同時建造枠がいっぱいです。");
+  return;
+ }
+ if(number(root.money)<spec.cost){
+  alert("建造資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-spec.cost);
+ const id=state.nextOrderId++;
+ state.orders.push({
+  id:id,
+  type:type,
+  name:spec.name,
+  remaining:constructionDays(type),
+  cost:spec.cost
+ });
+ state.constructionCost+=spec.cost;
+ log(spec.name+"の建造を開始しました。");
+ save();
+ render();
+}
+function upgradeYard(){
+ const cost=state.yardLevel*12000;
+ if(state.yardLevel>=4){
+  alert("造船所は最大レベルです。");
+  return;
+ }
+ if(number(root.money)<cost){
+  alert("拡張資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-cost);
+ state.yardLevel++;
+ log("造船所をレベル"+state.yardLevel+"に拡張しました。");
+ save();
+ render();
+}
+function advanceConstruction(){
+ if(!state.orders.length){
+  alert("現在建造中の船舶はありません。");
+  return;
+ }
+ root.day=number(root.day)+1;
+ const completed=[];
+ state.orders.forEach(order=>{
+  order.remaining--;
+  if(order.remaining<=0)completed.push(order);
+ });
+ completed.forEach(order=>{
+  const ship=createShip(order.type);
+  state.ships.push(ship);
+  state.built++;
+  log(order.name+" #"+ship.id+" が完成しました。");
+ });
+ const completedIds=new Set(completed.map(o=>o.id));
+ state.orders=state.orders.filter(o=>!completedIds.has(o.id));
+ save();
+ render();
+}
+function repairOne(){
+ const ship=selectedShip();
+ if(!ship)return;
+ const cost=repairPrice(ship);
+ if(cost<=0){
+  alert("修理の必要はありません。");
+  return;
+ }
+ if(number(root.money)<cost){
+  alert("修理資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-cost);
+ ship.condition=ship.maxCondition;
+ state.repairTotal+=cost;
+ log(ship.name+" #"+ship.id+"を修理しました。費用 "+money(cost));
+ save();
+ render();
+}
+function repairAll(){
+ const targets=state.ships.filter(s=>s.condition<s.maxCondition);
+ if(!targets.length){
+  alert("修理が必要な船舶はありません。");
+  return;
+ }
+ const cost=targets.reduce((sum,s)=>sum+repairPrice(s),0);
+ if(number(root.money)<cost){
+  alert("全船舶の修理資金が不足しています。必要額："+money(cost));
+  return;
+ }
+ setMoney(root.money-cost);
+ targets.forEach(s=>s.condition=s.maxCondition);
+ state.repairTotal+=cost;
+ log("全船舶を修理しました。費用 "+money(cost));
+ save();
+ render();
+}
+function upgradeShip(type){
+ const ship=selectedUpgradeShip();
+ if(!ship){
+  alert("強化する船舶を選択してください。");
+  return;
+ }
+ const config={
+  capacity:{cost:5000,level:"capacityLevel",max:5},
+  durability:{cost:4000,level:"durabilityLevel",max:5},
+  fuel:{cost:6000,level:"fuelLevel",max:5}
+ };
+ const c=config[type];
+ if(ship[c.level]>=c.max){
+  alert("この性能は最大レベルです。");
+  return;
+ }
+ if(number(root.money)<c.cost){
+  alert("強化資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-c.cost);
+ ship[c.level]++;
+ if(type==="capacity"){
+  ship.capacity=Math.floor(ship.capacity*1.2);
+ }
+ if(type==="durability"){
+  ship.maxCondition+=20;
+  ship.condition+=20;
+ }
+ log(ship.name+" #"+ship.id+"の性能を強化しました。");
+ save();
+ render();
+}
+document.querySelectorAll("[data-build]").forEach(button=>{
+ button.addEventListener("click",()=>build(button.dataset.build));
+});
+document.getElementById("upgradeYard").addEventListener("click",upgradeYard);
+document.getElementById("advance").addEventListener("click",advanceConstruction);
+document.getElementById("repair").addEventListener("click",repairOne);
+document.getElementById("repairAll").addEventListener("click",repairAll);
+document.getElementById("capacityUpgrade").addEventListener("click",()=>upgradeShip("capacity"));
+document.getElementById("durabilityUpgrade").addEventListener("click",()=>upgradeShip("durability"));
+document.getElementById("fuelUpgrade").addEventListener("click",()=>upgradeShip("fuel"));
+document.getElementById("shipSelect").addEventListener("change",updateRepairInfo);
+document.getElementById("upgradeShip").addEventListener("change",updateRepairInfo);
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V90のデータを保存しました。");
+});
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V90の造船所データだけを初期化します。他バージョンのデータと所持金は維持されます。よろしいですか？"))return;
+ state=newState();
+ save();
+ render();
+});
+render();
+</script>
+</body>
+</html>
