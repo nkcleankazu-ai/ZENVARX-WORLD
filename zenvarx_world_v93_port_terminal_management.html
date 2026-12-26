@@ -1,0 +1,503 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V93 — Port Terminal Management</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px;min-width:0}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px;overflow-wrap:anywhere}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%;font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff}
+button{font:inherit;border:0;border-radius:8px;padding:11px;background:#24699b;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+button:disabled{opacity:.4;cursor:not-allowed}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px;white-space:nowrap}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:190px;overflow:auto;white-space:pre-line}
+.berth{background:#102035;border:1px solid #344b63;border-radius:10px;padding:12px;margin:9px 0}
+.berth-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.berth p{font-size:12px;color:#9eb2c9;margin:7px 0}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V93</h1>
+<p>PORT TERMINAL MANAGEMENT — 港湾ターミナル・船舶係留管理</p>
+</header>
+
+<main>
+<section class="panel">
+<h2>港湾ターミナル状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>埠頭レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>係留可能数</small><strong id="berthCount">2</strong></div>
+<div class="stat"><small>現在の入港船舶</small><strong id="docked">0</strong></div>
+<div class="stat"><small>港湾累計収益</small><strong id="revenue">0 G</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>埠頭・係留施設</h2>
+<p class="muted">埠頭を拡張すると係留できる船舶数が増えます。施設レベルに応じて港湾の管理能力も上がります。</p>
+<div id="berths"></div>
+<div class="stats">
+<div class="stat"><small>次回拡張費用</small><strong id="upgradeCost">0 G</strong></div>
+<div class="stat"><small>拡張後の係留枠</small><strong id="nextBerths">0</strong></div>
+</div>
+<div class="controls">
+<button id="upgrade">埠頭を拡張する</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>船舶の入港受付</h2>
+<label for="shipName">船舶名</label>
+<input id="shipName" maxlength="30" placeholder="例：オーシャンスター">
+<label for="shipType">船舶タイプ</label>
+<select id="shipType">
+<option value="cargo">貨物船</option>
+<option value="container">コンテナ船</option>
+<option value="passenger">旅客船</option>
+<option value="tanker">タンカー</option>
+<option value="fishing">漁船</option>
+</select>
+<label for="shipSize">船舶サイズ</label>
+<select id="shipSize">
+<option value="small">小型船</option>
+<option value="medium">中型船</option>
+<option value="large">大型船</option>
+</select>
+<label for="shipBerth">係留する埠頭</label>
+<select id="shipBerth"></select>
+<div class="controls">
+<button id="arrival">船舶を入港させる</button>
+</div>
+<p class="muted">入港時に港湾使用料が発生します。空いている係留枠が必要です。</p>
+</section>
+
+<section class="panel">
+<h2>係留中の船舶</h2>
+<div id="ships"></div>
+</section>
+
+<section class="panel">
+<h2>港湾経営・収益記録</h2>
+<div class="stats">
+<div class="stat"><small>入港回数</small><strong id="arrivals">0</strong></div>
+<div class="stat"><small>出港回数</small><strong id="departures">0</strong></div>
+<div class="stat"><small>累計港湾使用料</small><strong id="fees">0 G</strong></div>
+<div class="stat"><small>施設投資額</small><strong id="investment">0 G</strong></div>
+</div>
+<div class="controls">
+<button id="advance" class="secondary">1日経過させる</button>
+</div>
+<p class="muted">日数を進めると、係留中の船舶から停泊管理費が発生します。</p>
+</section>
+
+<section class="panel">
+<h2>管理操作</h2>
+<div class="controls">
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V93データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾作業記録</h2>
+<div id="logs" class="log"></div>
+</section>
+</main>
+
+<footer>ZENVARX WORLD V93 · PORT TERMINAL</footer>
+
+<script>
+"use strict";
+
+const ROOT_KEY="zenvarx-continent-v2";
+const MODULE_KEY="portTerminalManagementV93";
+
+const berthTypes={
+ cargo:{name:"貨物埠頭",fee:1200,daily:250},
+ container:{name:"コンテナ埠頭",fee:2200,daily:450},
+ passenger:{name:"旅客埠頭",fee:1600,daily:300},
+ tanker:{name:"専用タンカー埠頭",fee:3000,daily:650}
+};
+
+const shipTypes={
+ cargo:{name:"貨物船",multiplier:1},
+ container:{name:"コンテナ船",multiplier:1.5},
+ passenger:{name:"旅客船",multiplier:1.2},
+ tanker:{name:"タンカー",multiplier:1.8},
+ fishing:{name:"漁船",multiplier:0.7}
+};
+
+const sizes={
+ small:{name:"小型",multiplier:0.7},
+ medium:{name:"中型",multiplier:1},
+ large:{name:"大型",multiplier:1.8}
+};
+
+function loadRoot(){
+ try{
+  const data=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return data&&typeof data==="object"?data:{};
+ }catch(e){return {}}
+}
+
+let root=loadRoot();
+if(!root.inventory||typeof root.inventory!=="object")root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function newState(){
+ return {
+  level:1,
+  nextShipId:1,
+  ships:[],
+  arrivals:0,
+  departures:0,
+  revenue:0,
+  fees:0,
+  investment:0,
+  logs:["V93港湾ターミナルを開設しました。"]
+ };
+}
+
+let state=root[MODULE_KEY]&&typeof root[MODULE_KEY]==="object"
+ ?root[MODULE_KEY]:newState();
+
+state.level=Math.max(1,Math.min(5,Math.floor(Number(state.level)||1)));
+state.nextShipId=Math.max(1,Math.floor(Number(state.nextShipId)||1));
+if(!Array.isArray(state.ships))state.ships=[];
+state.arrivals=Math.max(0,Math.floor(Number(state.arrivals)||0));
+state.departures=Math.max(0,Math.floor(Number(state.departures)||0));
+state.revenue=Math.max(0,Math.floor(Number(state.revenue)||0));
+state.fees=Math.max(0,Math.floor(Number(state.fees)||0));
+state.investment=Math.max(0,Math.floor(Number(state.investment)||0));
+if(!Array.isArray(state.logs))state.logs=[];
+
+function num(value){
+ return Math.max(0,Math.floor(Number(value)||0));
+}
+function money(value){
+ return num(value).toLocaleString("ja-JP")+" G";
+}
+function setMoney(value){
+ root.money=Math.max(0,num(value));
+}
+function capacity(){
+ return state.level+1;
+}
+function berthName(index){
+ return "埠頭 "+(index+1);
+}
+function upgradeCost(){
+ return state.level*25000;
+}
+function log(message){
+ state.logs.unshift("DAY "+num(root.day)+"： "+message);
+ state.logs=state.logs.slice(0,50);
+}
+function save(){
+ root[MODULE_KEY]=state;
+ try{
+  localStorage.setItem(ROOT_KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。端末の空き容量を確認してください。");
+  return false;
+ }
+}
+function occupied(index){
+ return state.ships.some(ship=>ship.berth===index);
+}
+function feeFor(ship){
+ const type=shipTypes[ship.type]||shipTypes.cargo;
+ const size=sizes[ship.size]||sizes.medium;
+ return Math.round(1500*type.multiplier*size.multiplier);
+}
+function dailyCost(ship){
+ const type=shipTypes[ship.type]||shipTypes.cargo;
+ const size=sizes[ship.size]||sizes.medium;
+ return Math.round(180*type.multiplier*size.multiplier);
+}
+function getShip(id){
+ return state.ships.find(ship=>ship.id===id);
+}
+function cleanShip(ship){
+ return ship&&typeof ship==="object"
+  &&Number.isInteger(Number(ship.id))
+  &&Number.isInteger(Number(ship.berth))
+  &&shipTypes[ship.type]
+  &&sizes[ship.size];
+}
+state.ships=state.ships.filter(cleanShip).map(ship=>({
+ id:num(ship.id),
+ name:String(ship.name||"船舶").slice(0,30),
+ type:ship.type,
+ size:ship.size,
+ berth:Math.max(0,Math.floor(Number(ship.berth))),
+ arrivedDay:num(ship.arrivedDay)
+})).filter(ship=>ship.berth<capacity());
+
+function renderBerths(){
+ const container=document.getElementById("berths");
+ const select=document.getElementById("shipBerth");
+ container.replaceChildren();
+ select.replaceChildren();
+
+ for(let i=0;i<capacity();i++){
+  const busy=occupied(i);
+  const box=document.createElement("div");
+  box.className="berth";
+
+  const head=document.createElement("div");
+  head.className="berth-head";
+
+  const title=document.createElement("b");
+  title.textContent=berthName(i);
+
+  const status=document.createElement("span");
+  status.className="tag";
+  status.textContent=busy?"係留中":"空き";
+
+  head.append(title,status);
+
+  const desc=document.createElement("p");
+  const ship=state.ships.find(item=>item.berth===i);
+  desc.textContent=ship
+   ?ship.name+" — "+shipTypes[ship.type].name
+   :"船舶を受け入れ可能です。";
+
+  box.append(head,desc);
+  container.append(box);
+
+  if(!busy){
+   const option=document.createElement("option");
+   option.value=String(i);
+   option.textContent=berthName(i);
+   select.append(option);
+  }
+ }
+
+ if(!select.options.length){
+  const option=document.createElement("option");
+  option.value="";
+  option.textContent="空き係留枠なし";
+  select.append(option);
+ }
+}
+
+function renderShips(){
+ const container=document.getElementById("ships");
+ container.replaceChildren();
+
+ if(!state.ships.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="現在、係留中の船舶はありません。";
+  container.append(empty);
+  return;
+ }
+
+ state.ships.forEach(ship=>{
+  const box=document.createElement("div");
+  box.className="berth";
+
+  const head=document.createElement("div");
+  head.className="berth-head";
+
+  const name=document.createElement("b");
+  name.textContent=ship.name;
+
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent="係留中";
+
+  head.append(name,tag);
+
+  const info=document.createElement("p");
+  info.textContent=
+   shipTypes[ship.type].name+"・"+
+   sizes[ship.size].name+"型・"+
+   berthName(ship.berth)+"・入港日 DAY "+ship.arrivedDay;
+
+  const cost=document.createElement("p");
+  cost.textContent="出港時使用料 "+money(feeFor(ship));
+
+  const button=document.createElement("button");
+  button.textContent="出港させる";
+  button.addEventListener("click",()=>departShip(ship.id));
+
+  box.append(head,info,cost,button);
+  container.append(box);
+ });
+}
+
+function render(){
+ document.getElementById("money").textContent=money(root.money);
+ document.getElementById("day").textContent=num(root.day);
+ document.getElementById("level").textContent=state.level;
+ document.getElementById("berthCount").textContent=capacity();
+ document.getElementById("docked").textContent=state.ships.length;
+ document.getElementById("revenue").textContent=money(state.revenue);
+ document.getElementById("arrivals").textContent=state.arrivals;
+ document.getElementById("departures").textContent=state.departures;
+ document.getElementById("fees").textContent=money(state.fees);
+ document.getElementById("investment").textContent=money(state.investment);
+
+ const cost=upgradeCost();
+ document.getElementById("upgradeCost").textContent=
+  state.level>=5?"最大レベル":money(cost);
+ document.getElementById("nextBerths").textContent=
+  state.level>=5?"—":capacity()+1;
+ document.getElementById("upgrade").disabled=
+  state.level>=5||num(root.money)<cost;
+
+ document.getElementById("arrival").disabled=
+  state.ships.length>=capacity()||
+  !document.getElementById("shipBerth").value;
+
+ renderBerths();
+ renderShips();
+ document.getElementById("logs").textContent=state.logs.join("\n");
+}
+
+function arriveShip(){
+ const name=document.getElementById("shipName").value.trim();
+ const type=document.getElementById("shipType").value;
+ const size=document.getElementById("shipSize").value;
+ const berthValue=document.getElementById("shipBerth").value;
+
+ if(!name){alert("船舶名を入力してください。");return}
+ if(!shipTypes[type]||!sizes[size]){alert("船舶情報が正しくありません。");return}
+ if(berthValue===""){alert("空いている係留枠がありません。");return}
+
+ const berth=Number(berthValue);
+ if(!Number.isInteger(berth)||berth<0||berth>=capacity()||occupied(berth)){
+  alert("選択した埠頭は使用できません。");
+  render();
+  return;
+ }
+
+ const ship={
+  id:state.nextShipId++,
+  name:name.slice(0,30),
+  type:type,
+  size:size,
+  berth:berth,
+  arrivedDay:num(root.day)
+ };
+
+ const fee=feeFor(ship);
+ if(num(root.money)<fee){
+  alert("入港使用料が不足しています。必要額："+money(fee));
+  return;
+ }
+
+ setMoney(num(root.money)-fee);
+ state.ships.push(ship);
+ state.arrivals++;
+ state.revenue+=fee;
+ state.fees+=fee;
+
+ log(ship.name+"が"+berthName(berth)+"に入港しました。使用料 "+money(fee));
+ document.getElementById("shipName").value="";
+ save();
+ render();
+}
+
+function departShip(id){
+ const ship=getShip(id);
+ if(!ship)return;
+
+ const index=state.ships.findIndex(item=>item.id===id);
+ if(index<0)return;
+
+ const fee=feeFor(ship);
+ state.ships.splice(index,1);
+ state.departures++;
+
+ log(ship.name+"が出港しました。入港時に使用料を精算済みです。");
+ save();
+ render();
+}
+
+function expandPort(){
+ if(state.level>=5)return;
+
+ const cost=upgradeCost();
+ if(num(root.money)<cost){
+  alert("拡張資金が不足しています。必要額："+money(cost));
+  return;
+ }
+
+ setMoney(num(root.money)-cost);
+ state.level++;
+ state.investment+=cost;
+
+ log("埠頭をレベル"+state.level+"に拡張。係留枠が"+capacity()+"枠になりました。");
+ save();
+ render();
+}
+
+function advanceDay(){
+ if(!confirm("1日経過させます。係留中の船舶には停泊管理費が発生します。"))return;
+
+ const total=state.ships.reduce((sum,ship)=>sum+dailyCost(ship),0);
+ if(num(root.money)<total){
+  alert("停泊管理費が不足しています。必要額："+money(total));
+  return;
+ }
+
+ setMoney(num(root.money)-total);
+ root.day=num(root.day)+1;
+ state.fees+=total;
+ state.revenue+=total;
+
+ log("1日経過。停泊管理費 "+money(total)+" を支払いました。");
+ save();
+ render();
+}
+
+document.getElementById("arrival").addEventListener("click",arriveShip);
+document.getElementById("upgrade").addEventListener("click",expandPort);
+document.getElementById("advance").addEventListener("click",advanceDay);
+
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V93の港湾データを保存しました。");
+});
+
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V93の港湾ターミナルデータだけを初期化します。他バージョンのデータと所持金は維持されます。よろしいですか？"))return;
+ state=newState();
+ save();
+ render();
+});
+
+render();
+</script>
+</body>
+</html>
