@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V57 — City Welfare System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V57</b><span>CITY WELFARE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>福祉・生活支援マップ</h3>
+<div id="map"></div>
+<p class="muted">福祉施設を整備し、住民の生活を支えよう。</p>
+</div>
+<div class="panel">
+<h3>福祉施設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>都市福祉ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>住民数</small><strong id="population">0人</strong></div>
+<div class="stat"><small>福祉満足度</small><strong id="satisfaction">0</strong></div>
+<div class="stat"><small>支援対象者</small><strong id="target">0人</strong></div>
+<div class="stat"><small>支援実績</small><strong id="supported">0人</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="provideSupport()">住民を支援</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>福祉政策</h3>
+<div class="buttons">
+<button onclick="increaseBudget()">福祉予算を増額</button>
+<button onclick="volunteerProgram()">ボランティア制度</button>
+<button class="wide" onclick="showReport()">福祉レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">福祉都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2";
+const N=13;
+const TYPES={
+ welfare:{name:"総合福祉センター",icon:"🤝",cost:900,capacity:30,effect:12},
+ child:{name:"子育て支援施設",icon:"🧸",cost:650,capacity:25,effect:10},
+ senior:{name:"高齢者交流施設",icon:"👴",cost:700,capacity:25,effect:11},
+ disability:{name:"生活サポート施設",icon:"♿",cost:800,capacity:20,effect:14},
+ food:{name:"生活支援配給所",icon:"🍱",cost:500,capacity:40,effect:8},
+ community:{name:"地域交流センター",icon:"🏘️",cost:1000,capacity:35,effect:15}
+};
+let data={
+ money:5000,day:1,
+ welfare:{
+ facilities:[],level:1,budget:0,volunteers:0,
+ satisfaction:50,totalSupported:0,lastSupported:0,
+ supportHistory:[],dailyCost:0
+ }};
+let selected=null,mode="select",message="福祉都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const old=data.welfare&&typeof data.welfare==="object"?data.welfare:{};
+ data.welfare={
+  facilities:Array.isArray(old.facilities)?old.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))):[],
+  level:Math.max(1,n(old.level)||1),
+  budget:Math.max(0,n(old.budget)),
+  volunteers:Math.max(0,n(old.volunteers)),
+  satisfaction:Math.max(0,Math.min(100,n(old.satisfaction)||50)),
+  totalSupported:Math.max(0,n(old.totalSupported)),
+  lastSupported:Math.max(0,n(old.lastSupported)),
+  supportHistory:Array.isArray(old.supportHistory)?old.supportHistory:[],
+  dailyCost:Math.max(0,n(old.dailyCost))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const saved=JSON.parse(raw);
+   if(saved&&typeof saved==="object")data={...data,...saved};
+  }
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。");}
+}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.welfare.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+  data.buildings,data.structures,
+  data.housing&&data.housing.homes,
+  data.housing&&data.housing.facilities,
+  data.education&&data.education.facilities,
+  data.healthcare&&data.healthcare.facilities,
+  data.security&&data.security.facilities,
+  data.disaster&&data.disaster.facilities,
+  data.tourism&&data.tourism.facilities,
+  data.waterSystem&&data.waterSystem.facilities,
+  data.energySystem&&data.energySystem.facilities,
+  data.wasteSystem&&data.wasteSystem.facilities,
+  data.communications&&data.communications.facilities,
+  data.internetService&&data.internetService.facilities,
+  data.financialSystem&&data.financialSystem.facilities,
+  data.employment&&data.employment.facilities,
+  data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function residents(){
+ const a=data.housing&&data.housing.residents;
+ return Array.isArray(a)?a:[];
+}
+function capacity(){
+ return facilities().reduce((sum,f)=>{
+  const t=TYPES[f.type];
+  const condition=Math.max(0,Math.min(100,n(f.condition??100)))/100;
+  return sum+t.capacity*Math.max(1,n(f.level)||1)*condition;
+ },0);
+}
+function targets(){
+ const people=residents();
+ return people.filter(p=>{
+  const age=n(p.age);
+  return p.needsSupport===true||p.welfareTarget===true||
+   p.supportRequired===true||age>=70||p.disability===true;
+ });
+}
+function calculate(){
+ const w=data.welfare;
+ const target=targets().length;
+ const served=Math.min(target,Math.floor(capacity()));
+ return {population:residents().length,target,served,capacity:Math.floor(capacity())};
+}
+function render(){
+ const c=calculate();
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("population").textContent=c.population+"人";
+ $("satisfaction").textContent=data.welfare.satisfaction;
+ $("target").textContent=c.target+"人";
+ $("supported").textContent=data.welfare.totalSupported+"人";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;
+ $("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(n(f.condition??100))+"%"+
+ "<br>支援人数："+Math.floor(t.capacity*f.level)+"人"+
+ "<br>満足度効果："+t.effect;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;
+ render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"welfare_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100};
+ facilities().push(f);
+ selected=f.id;
+ save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const cost=350*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,n(f.condition)+10);
+ save();render();notify("福祉施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const condition=n(f.condition??100);
+ if(condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;
+ save();render();notify("福祉施設を修理しました。");
+}
+function provideSupport(){
+ const c=calculate(),w=data.welfare;
+ if(c.target<=0){notify("現在、支援対象として登録された住民はいません。");return;}
+ const amount=Math.min(c.target,c.capacity);
+ if(amount<=0){notify("先に福祉施設を建設してください。");return;}
+ const cost=amount*5;
+ if(data.money<cost){notify("支援活動費が足りません。");return;}
+ data.money-=cost;
+ w.totalSupported+=amount;
+ w.lastSupported=amount;
+ w.satisfaction=Math.min(100,w.satisfaction+Math.ceil(amount/5));
+ w.supportHistory.push({day:data.day,count:amount});
+ if(w.supportHistory.length>30)w.supportHistory.shift();
+ save();render();notify(amount+"人の住民を支援しました。");
+}
+function increaseBudget(){
+ const w=data.welfare,cost=500+w.budget*300;
+ if(data.money<cost){notify("予算増額には"+cost+"G必要です。");return;}
+ data.money-=cost;w.budget++;
+ w.satisfaction=Math.min(100,w.satisfaction+3);
+ save();render();notify("福祉予算を増額しました。");
+}
+function volunteerProgram(){
+ const w=data.welfare,cost=400+w.volunteers*250;
+ if(data.money<cost){notify("ボランティア制度の費用が足りません。");return;}
+ data.money-=cost;w.volunteers++;
+ save();render();notify("地域ボランティア制度を強化しました。");
+}
+function advanceDay(){
+ const w=data.welfare;
+ data.day++;
+ facilities().forEach(f=>f.condition=Math.max(0,n(f.condition??100)-1));
+ const upkeep=facilities().length*8+w.budget*10+w.volunteers*5;
+ w.dailyCost=upkeep;
+ data.money=Math.max(0,data.money-upkeep);
+ if(w.volunteers>0)w.satisfaction=Math.min(100,w.satisfaction+w.volunteers);
+ else w.satisfaction=Math.max(0,w.satisfaction-1);
+ save();render();
+ notify("1日経過。福祉維持費："+upkeep+"G。満足度："+w.satisfaction);
+}
+function showReport(){
+ const c=calculate(),w=data.welfare;
+ notify("【都市福祉レポート】\n"+
+ "住民数："+c.population+"人\n"+
+ "支援対象者："+c.target+"人\n"+
+ "施設支援能力："+c.capacity+"人\n"+
+ "福祉満足度："+w.satisfaction+"\n"+
+ "累計支援実績："+w.totalSupported+"人\n"+
+ "福祉予算レベル："+w.budget+"\n"+
+ "ボランティアレベル："+w.volunteers+"\n"+
+ "1日維持費："+w.dailyCost+"G");
+}
+load();
+setupButtons();
+render();
+$("message").textContent=message;
+</script>
+</body>
+</html>
