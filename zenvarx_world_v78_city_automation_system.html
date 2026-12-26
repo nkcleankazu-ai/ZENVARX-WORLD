@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V78 — City Automation</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:14px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V78</b><span>CITY AUTOMATION</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>都市自動化マップ</h3>
+<div id="map"></div>
+<p class="muted">自動化工場・ロボットセンター・物流制御施設を配置して、都市の生産と運営を効率化しよう。</p>
+</div>
+<div class="panel">
+<h3>自動化施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>自動化ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>自動化レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>生産ポイント</small><strong id="points">0</strong></div>
+<div class="stat"><small>稼働ロボット</small><strong id="robots">0</strong></div>
+<div class="stat"><small>自動化収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>自動化管理</h3>
+<div class="buttons">
+<button onclick="manufactureRobots()">ロボット製造</button>
+<button onclick="deployRobots()">ロボット配備</button>
+<button onclick="runAutomation()">自動生産実行</button>
+<button onclick="maintenance()">全施設点検</button>
+<button onclick="collectIncome()">収益回収</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">自動化レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">都市自動化の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ factory:{name:"自動化工場",icon:"🏭",cost:3200,capacity:14},
+ robot:{name:"ロボット製造センター",icon:"🤖",cost:3800,capacity:12},
+ logistics:{name:"自動物流センター",icon:"📦",cost:3000,capacity:13},
+ control:{name:"都市制御センター",icon:"🖥️",cost:4200,capacity:16},
+ energy:{name:"自動電力管理施設",icon:"⚡",cost:2800,capacity:10},
+ maintenance:{name:"設備保全センター",icon:"🔧",cost:2500,capacity:9}
+};
+let data={money:5000,day:1,automation:{}};
+let selected=null,mode="select",message="都市自動化の開発を始めよう。";
+const $=id=>document.getElementById(id);
+function notify(s){message=s;$("message").textContent=s;}
+function normalize(){
+ const o=data.automation&&typeof data.automation==="object"?data.automation:{};
+ data.automation={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,Number(f.level)||1),condition:Math.max(0,Math.min(100,Number(f.condition??100))),open:!!f.open})):[],
+  robots:Math.max(0,Math.floor(Number(o.robots)||0)),
+  deployed:Math.max(0,Math.floor(Number(o.deployed)||0)),
+  points:Math.max(0,Number(o.points)||0),
+  level:Math.max(1,Number(o.level)||1),
+  pendingIncome:Math.max(0,Number(o.pendingIncome)||0),
+  totalIncome:Math.max(0,Number(o.totalIncome)||0),
+  totalProduction:Math.max(0,Number(o.totalProduction)||0),
+  runs:Math.max(0,Number(o.runs)||0),
+  maintenanceCount:Math.max(0,Number(o.maintenanceCount)||0)
+ };
+ data.money=Math.max(0,Number(data.money)||0);
+ data.day=Math.max(1,Number(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const v=JSON.parse(raw);if(v&&typeof v==="object")data={...data,...v};}
+ }catch(e){message="保存データの読み込みに失敗しました。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。");}
+}
+function facilities(){return data.automation.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,data.housing?.homes,data.housing?.facilities,
+ data.education?.facilities,data.healthcare?.facilities,data.security?.facilities,
+ data.disaster?.facilities,data.tourism?.facilities,data.waterSystem?.facilities,
+ data.energySystem?.facilities,data.wasteSystem?.facilities,data.financialSystem?.facilities,
+ data.employment?.facilities,data.welfare?.facilities,data.culture?.facilities,
+ data.sports?.facilities,data.entertainment?.facilities,data.hospitality?.facilities,
+ data.foodSystem?.facilities,data.agriculture?.facilities,data.animalHusbandry?.facilities,
+ data.fisheries?.facilities,data.mining?.facilities,data.construction?.facilities,
+ data.architecture?.facilities,data.realEstate?.properties,data.investment?.facilities,
+ data.insurance?.facilities,data.legal?.facilities,data.governance?.facilities,
+ data.international?.facilities,data.space?.facilities,data.research?.facilities,
+ data.innovation?.facilities,data.industry?.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(v=>v&&Number(v.x)===x&&Number(v.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function capacity(){
+ return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);
+}
+function has(type){return active(type).length>0;}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.onclick=()=>clickCell(x,y);
+  $("map").appendChild(el);
+ }
+ const a=data.automation;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("level").textContent=a.level;
+ $("points").textContent=Math.floor(a.points);
+ $("robots").textContent=a.deployed+"/"+a.robots;
+ $("income").textContent=Math.floor(a.totalIncome)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;
+ $("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>自動化能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ const f=at(x,y);selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"automation_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;
+ save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=700*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*5);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;
+ save();render();notify("施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();
+ notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function manufactureRobots(){
+ const a=data.automation;
+ if(!has("robot")){notify("ロボット製造センターを稼働してください。");return;}
+ if(data.money<600){notify("製造費用が足りません。");return;}
+ data.money-=600;
+ const amount=Math.max(1,Math.floor(active("robot").reduce((s,f)=>s+f.level,0)));
+ a.robots+=amount;a.points+=amount*2;
+ save();render();notify("ロボットを"+amount+"台製造しました。");
+}
+function deployRobots(){
+ const a=data.automation;
+ if(a.robots<=a.deployed){notify("配備できるロボットがありません。");return;}
+ if(!has("control")){notify("都市制御センターを稼働してください。");return;}
+ const amount=Math.min(a.robots-a.deployed,capacity());
+ a.deployed+=amount;
+ save();render();notify("ロボットを"+amount+"台配備しました。");
+}
+function runAutomation(){
+ const a=data.automation;
+ if(!a.deployed){notify("先にロボットを配備してください。");return;}
+ if(!has("factory")&&!has("logistics")){notify("自動化工場または自動物流センターを稼働してください。");return;}
+ const output=a.deployed*35+capacity()*12;
+ const cost=a.deployed*8;
+ if(data.money<cost){notify("自動生産の運転費用が足りません。");return;}
+ data.money-=cost;
+ a.pendingIncome+=output;
+ a.points+=Math.ceil(output/100);
+ a.totalProduction+=a.deployed;
+ a.runs++;
+ save();render();notify("自動生産を実行しました。売上予定："+output+"G。");
+}
+function maintenance(){
+ const a=data.automation;
+ if(!has("maintenance")){notify("設備保全センターを稼働してください。");return;}
+ const damaged=facilities().filter(f=>f.condition<100);
+ if(!damaged.length){notify("修理が必要な施設はありません。");return;}
+ const cost=damaged.reduce((s,f)=>s+Math.ceil((100-f.condition)*3),0);
+ if(data.money<cost){notify("点検・修理費用が足りません。");return;}
+ data.money-=cost;
+ damaged.forEach(f=>f.condition=100);
+ a.maintenanceCount++;
+ save();render();notify(damaged.length+"施設を点検・修理しました。費用："+cost+"G");
+}
+function collectIncome(){
+ const a=data.automation;
+ if(a.pendingIncome<=0){notify("回収できる自動化収益がありません。");return;}
+ const amount=a.pendingIncome;
+ a.pendingIncome=0;a.totalIncome+=amount;data.money+=amount;
+ save();render();notify("自動化収益"+amount+"Gを回収しました。");
+}
+function advanceDay(){
+ data.day++;
+ const a=data.automation;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=20;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.3);
+ });
+ if(a.deployed>0&&has("control")){
+  const gain=Math.min(a.deployed,10);
+  a.points+=gain;
+  a.pendingIncome+=gain*10;
+ }
+ data.money=Math.max(0,data.money-upkeep);
+ a.level=Math.max(1,1+Math.floor(a.points/100));
+ save();render();
+ notify("1日経過。維持費："+upkeep+"G。自動化レベル："+a.level);
+}
+function showReport(){
+ const a=data.automation;
+ notify("【都市自動化レポート】\n"+
+ "施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "自動化能力："+capacity()+"\nロボット："+a.robots+"台\n"+
+ "配備済み："+a.deployed+"台\n自動化レベル："+a.level+
+ "\n生産ポイント："+a.points+"\n累計生産："+a.totalProduction+
+ "\n自動化実行："+a.runs+"回\n未回収収益："+a.pendingIncome+"G"+
+ "\n累計収益："+a.totalIncome+"G\n保全実施："+a.maintenanceCount+"回");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
