@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V97 — Port Crane Operations</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:19px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:11px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.item{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;color:var(--green);border:1px solid #426d5a;border-radius:20px;padding:4px 8px;white-space:nowrap;height:max-content}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:16px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V97</small>
+<h1>港湾クレーン・荷役設備管理</h1>
+<p>荷役クレーン運用・設備購入・整備・処理能力管理</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>クレーン保有数</span><strong id="craneCount">0</strong></div>
+<div class="stat"><span>荷役処理能力</span><strong id="capacity">0</strong></div>
+<div class="stat"><span>累計荷役量</span><strong id="totalHandled">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>港湾荷役状況</h2>
+<div class="stats">
+<div class="stat"><span>本日の荷役量</span><strong id="dailyHandled">0</strong></div>
+<div class="stat"><span>設備稼働数</span><strong id="activeCount">0</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</div>
+<p class="note">荷役処理はV94のコンテナ積荷を対象にできます。V94に該当船舶がない場合は、V97内の独立荷役記録として処理されます。</p>
+</section>
+
+<section class="panel">
+<h2>クレーン設備購入</h2>
+<div class="grid">
+<div><label for="craneType">設備タイプ</label>
+<select id="craneType">
+<option value="small">小型クレーン — ¥80,000</option>
+<option value="medium">中型クレーン — ¥180,000</option>
+<option value="large">大型ガントリー — ¥400,000</option>
+</select></div>
+<div><label>設備購入後の処理能力</label><input id="previewCapacity" readonly value="20 個 / 回"></div>
+</div>
+<div class="actions"><button id="buyBtn">クレーンを購入</button></div>
+</section>
+
+<section class="panel">
+<h2>荷役作業</h2>
+<div class="grid">
+<div><label for="targetCrane">使用クレーン</label><select id="targetCrane"></select></div>
+<div><label for="workAmount">処理数量</label><input id="workAmount" type="number" min="1" max="1000" value="10"></div>
+<div><label for="workMode">作業内容</label><select id="workMode"><option value="load">船舶への積込</option><option value="unload">船舶からの荷卸し</option><option value="yard">ヤード内移動</option></select></div>
+<div><label for="workResource">対象資源</label><select id="workResource"></select></div>
+</div>
+<div class="actions"><button id="workBtn">荷役作業を実行</button></div>
+<p class="note">作業能力を超える数量は処理できません。積込・荷卸しはV94の船舶積荷データと連動します。</p>
+</section>
+
+<section class="panel">
+<h2>設備一覧・メンテナンス</h2>
+<div id="craneList"></div>
+</section>
+
+<section class="panel">
+<h2>作業履歴</h2>
+<div id="history"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">更新</button><button class="secondary" id="resetBtn">V97データ初期化</button></div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V97 · PORT CRANE OPERATIONS</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portCraneOperationsV97";
+const $=id=>document.getElementById(id);
+const RESOURCES=["wood","stone","fish","food","iron","coal","oil","grain"];
+const NAMES={wood:"木材",stone:"石材",fish:"魚",food:"食料",iron:"鉄",coal:"石炭",oil:"石油",grain:"穀物"};
+const TYPES={
+ small:{name:"小型クレーン",price:80000,capacity:20,maintenance:3000},
+ medium:{name:"中型クレーン",price:180000,capacity:60,maintenance:7000},
+ large:{name:"大型ガントリー",price:400000,capacity:150,maintenance:15000}
+};
+let root={};
+let state={cranes:[],nextId:1,totalHandled:0,dailyHandled:0,history:[]};
+
+const num=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const moneyText=v=>"¥"+num(v).toLocaleString("ja-JP");
+function msg(s){$("message").textContent=s;}
+function load(){
+ try{
+  const v=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  root=v&&typeof v==="object"&&!Array.isArray(v)?v:{};
+ }catch(e){root={};}
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   cranes:Array.isArray(raw.cranes)?raw.cranes:[],
+   nextId:num(raw.nextId,1),
+   totalHandled:num(raw.totalHandled),
+   dailyHandled:num(raw.dailyHandled),
+   history:Array.isArray(raw.history)?raw.history.slice(-40):[]
+  };
+ }
+ state.cranes=state.cranes.filter(c=>c&&TYPES[c.type]).map(c=>({
+  id:num(c.id,1),type:c.type,condition:num(c.condition,0,100),
+  active:c.active!==false,handled:num(c.handled)
+ }));
+ state.nextId=Math.max(state.nextId,...state.cranes.map(c=>c.id+1),1);
+}
+function save(){
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){msg("保存に失敗しました。");}
+}
+function getMoney(){return num(root.money);}
+function setMoney(v){root.money=num(v);}
+function cranesCapacity(){
+ return state.cranes.filter(c=>c.active&&c.condition>0)
+ .reduce((sum,c)=>sum+Math.floor(TYPES[c.type].capacity*c.condition/100),0);
+}
+function addHistory(s){
+ state.history.unshift({text:s,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,40);
+}
+function getV94(){
+ const v=root.cargoLoadingOperationsV94;
+ if(!v||typeof v!=="object")return null;
+ if(!v.manifests||typeof v.manifests!=="object")return null;
+ return v;
+}
+function selectedCrane(){
+ const id=num($("targetCrane").value,1);
+ return state.cranes.find(c=>c.id===id);
+}
+function updateResourceOptions(){
+ const select=$("workResource");
+ select.replaceChildren();
+ for(const r of RESOURCES){
+  const op=document.createElement("option");
+  op.value=r;op.textContent=NAMES[r];select.append(op);
+ }
+}
+function render(){
+ const active=state.cranes.filter(c=>c.active&&c.condition>0).length;
+ $("craneCount").textContent=state.cranes.length;
+ $("capacity").textContent=cranesCapacity()+" 個 / 回";
+ $("totalHandled").textContent=state.totalHandled;
+ $("dailyHandled").textContent=state.dailyHandled;
+ $("activeCount").textContent=active;
+ $("money").textContent=moneyText(getMoney());
+ const select=$("targetCrane");
+ const old=select.value;
+ select.replaceChildren();
+ for(const c of state.cranes){
+  const op=document.createElement("option");
+  op.value=String(c.id);
+  op.textContent="#"+c.id+" "+TYPES[c.type].name+"（"+c.condition+"%）";
+  select.append(op);
+ }
+ if(state.cranes.some(c=>String(c.id)===old))select.value=old;
+ $("workBtn").disabled=state.cranes.length===0;
+ const type=$("craneType").value;
+ $("previewCapacity").value=TYPES[type].capacity+" 個 / 回";
+ $("buyBtn").disabled=getMoney()<TYPES[type].price;
+ $("craneList").replaceChildren();
+ if(!state.cranes.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="クレーン設備はありません。";
+  $("craneList").append(e);
+ }else{
+  for(const c of state.cranes){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");
+   title.textContent="#"+c.id+" "+TYPES[c.type].name;
+   const detail=document.createElement("small");
+   detail.textContent="状態 "+c.condition+"% ・ 累計 "+c.handled+"個 ・ 能力 "+Math.floor(TYPES[c.type].capacity*c.condition/100)+"個/回";
+   info.append(title,detail);
+   const actions=document.createElement("div");actions.className="actions";
+   const repair=document.createElement("button");repair.className="secondary";repair.textContent="修理 ¥"+((100-c.condition)*200).toLocaleString("ja-JP");
+   repair.disabled=c.condition>=100||getMoney()<(100-c.condition)*200;
+   repair.addEventListener("click",()=>repairCrane(c.id));
+   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=c.active?"停止":"稼働";
+   toggle.addEventListener("click",()=>toggleCrane(c.id));
+   actions.append(repair,toggle);
+   row.append(info,actions);$("craneList").append(row);
+  }
+ }
+ $("history").replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="履歴はありません。";$("history").append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);$("history").append(row);
+  }
+ }
+}
+function buy(){
+ const type=$("craneType").value;
+ const spec=TYPES[type];
+ if(!spec){msg("設備タイプが不正です。");return;}
+ if(getMoney()<spec.price){msg("共通資金が不足しています。");return;}
+ setMoney(getMoney()-spec.price);
+ const c={id:state.nextId++,type,condition:100,active:true,handled:0};
+ state.cranes.push(c);
+ addHistory(spec.name+" #"+c.id+" を購入");
+ save();render();msg("クレーンを購入しました。");
+}
+function repairCrane(id){
+ const c=state.cranes.find(x=>x.id===id);
+ if(!c||c.condition>=100)return;
+ const cost=(100-c.condition)*200;
+ if(getMoney()<cost){msg("修理資金が不足しています。");return;}
+ setMoney(getMoney()-cost);
+ c.condition=100;
+ addHistory("クレーン #"+id+" を修理");
+ save();render();msg("修理が完了しました。");
+}
+function toggleCrane(id){
+ const c=state.cranes.find(x=>x.id===id);
+ if(!c)return;
+ c.active=!c.active;
+ addHistory("クレーン #"+id+(c.active?" を稼働":" を停止"));
+ save();render();
+}
+function operate(){
+ const c=selectedCrane();
+ if(!c||!c.active||c.condition<=0){msg("使用可能なクレーンを選択してください。");return;}
+ const amount=num($("workAmount").value,1,1000);
+ const max=Math.floor(TYPES[c.type].capacity*c.condition/100);
+ if(amount<1||amount>max){msg("このクレーンの処理能力は最大 "+max+" 個です。");return;}
+ const mode=$("workMode").value;
+ const resource=$("workResource").value;
+ if(!RESOURCES.includes(resource)){msg("資源を選択してください。");return;}
+ const v94=getV94();
+ let manifest=null;
+ let shipId=null;
+ if(mode!=="yard"&&v94){
+  const ids=Object.keys(v94.manifests);
+  const candidates=ids.filter(id=>{
+   const m=v94.manifests[id];
+   return m&&typeof m==="object"&&m[resource]!==undefined;
+  });
+  if(candidates.length){
+   shipId=$("shipId")?$("shipId").value:candidates[0];
+   if(!candidates.includes(String(shipId)))shipId=candidates[0];
+   manifest=v94.manifests[shipId];
+  }
+ }
+ if(mode==="load"&&manifest){
+  msg("V94の積荷構造は船舶別に管理されています。V94側の積込操作を使用してください。");return;
+ }
+ if(mode==="unload"&&manifest){
+  const current=num(manifest[resource]);
+  if(current<amount){msg("船舶の積荷が不足しています。");return;}
+  manifest[resource]=current-amount;
+ }else if(mode==="yard"){
+  const yard=root.containerTerminalYardV96;
+  if(yard&&yard.stock){
+   if(num(yard.stock[resource])<amount){msg("V96ヤード在庫が不足しています。");return;}
+   yard.stock[resource]=num(yard.stock[resource])-amount;
+  }else{
+   const inv=root.inventory&&typeof root.inventory==="object"?root.inventory:null;
+   if(!inv||num(inv[resource])<amount){msg("ヤード在庫が不足しています。");return;}
+   inv[resource]=num(inv[resource])-amount;
+  }
+ }else{
+  const inv=root.inventory&&typeof root.inventory==="object"?root.inventory:(root.inventory={});
+  if(mode==="load"){
+   if(num(inv[resource])<amount){msg("積込元の共通在庫が不足しています。");return;}
+   inv[resource]=num(inv[resource])-amount;
+  }else{
+   inv[resource]=num(inv[resource])+amount;
+  }
+ }
+ c.condition=Math.max(0,c.condition- Math.max(1,Math.ceil(amount/25)));
+ c.handled+=amount;
+ state.totalHandled+=amount;
+ state.dailyHandled+=amount;
+ addHistory("#"+c.id+" "+(mode==="load"?"積込":mode==="unload"?"荷卸し":"ヤード移動")+" "+NAMES[resource]+" "+amount+"個");
+ save();render();msg("荷役作業が完了しました。");
+}
+function reset(){
+ if(!confirm("V97のクレーン設備と履歴だけを初期化します。よろしいですか？"))return;
+ state={cranes:[],nextId:1,totalHandled:0,dailyHandled:0,history:[]};
+ save();render();msg("V97データを初期化しました。他バージョンのデータは変更していません。");
+}
+$("craneType").addEventListener("change",render);
+$("buyBtn").addEventListener("click",buy);
+$("workBtn").addEventListener("click",operate);
+$("refreshBtn").addEventListener("click",()=>{load();render();msg("表示を更新しました。");});
+$("resetBtn").addEventListener("click",reset);
+updateResourceOptions();
+load();
+render();
+})();
+</script>
+</body>
+</html>
