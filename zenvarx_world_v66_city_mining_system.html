@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V66 — Mining System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#39434a;border:1px solid #596875;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V66</b><span>MINING SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>鉱業都市マップ</h3>
+<div id="map"></div>
+<p class="muted">鉱山・採石場・精錬所を建設して、鉱石や金属資源を採掘・加工・販売しよう。</p>
+</div>
+<div class="panel">
+<h3>鉱業施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>鉱業都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>鉱石在庫</small><strong id="ore">0</strong></div>
+<div class="stat"><small>金属在庫</small><strong id="metal">0</strong></div>
+<div class="stat"><small>採掘能力</small><strong id="production">0</strong></div>
+<div class="stat"><small>累計売上</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">施設を稼働</button>
+<button class="wide" onclick="closeSelected()">施設を停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>鉱業管理</h3>
+<div class="buttons">
+<button onclick="mine()">鉱石を採掘</button>
+<button onclick="refine()">金属を精錬</button>
+<button onclick="sellResources()">資源を販売</button>
+<button onclick="research()">採掘技術を研究</button>
+<button class="wide" onclick="showReport()">鉱業都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">鉱業都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ mine:{name:"鉱山",icon:"⛏️",cost:1500,output:35},
+ quarry:{name:"採石場",icon:"🪨",cost:1100,output:25},
+ coal:{name:"石炭鉱山",icon:"⚫",cost:1300,output:30},
+ refinery:{name:"精錬所",icon:"🏭",cost:1800,output:0},
+ warehouse:{name:"鉱石倉庫",icon:"🏬",cost:1200,output:0},
+ research:{name:"鉱業研究所",icon:"🔬",cost:1700,output:0}
+};
+let data={money:5000,day:1,mining:{}};
+let selected=null,mode="select",message="鉱業都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.mining&&typeof data.mining==="object"?data.mining:{};
+ data.mining={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  ore:Math.max(0,n(o.ore)),
+  stone:Math.max(0,n(o.stone)),
+  coal:Math.max(0,n(o.coal)),
+  metal:Math.max(0,n(o.metal)),
+  research:Math.max(0,n(o.research)),
+  totalMined:Math.max(0,n(o.totalMined)),
+  totalSold:Math.max(0,n(o.totalSold)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome)),
+  lastProduction:Math.max(0,n(o.lastProduction))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.mining.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const m=data.mining;
+ let production=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type];
+  if(f.open&&t.output>0)production+=t.output*f.level*(f.condition/100);
+ });
+ const bonus=Math.min(.5,m.research*.02);
+ return Math.floor(production*(1+bonus));
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const m=data.mining;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("ore").textContent=m.ore+m.stone+m.coal;
+ $("metal").textContent=m.metal;
+ $("production").textContent=calculate();
+ $("income").textContent=m.totalIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ (TYPES[f.type].output>0?"<br>採掘能力："+TYPES[f.type].output*f.level:"");
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"mine_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();
+ notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=550*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function mine(){
+ const m=data.mining,capacity=calculate();
+ if(capacity<=0){notify("稼働中の鉱山・採石場がありません。");return;}
+ const warehouse=facilities().filter(f=>f.type==="warehouse"&&f.open).reduce((s,f)=>s+f.level*100,0);
+ const maxStock=200+warehouse;
+ const current=m.ore+m.stone+m.coal;
+ const amount=Math.min(capacity,Math.max(0,maxStock-current));
+ if(amount<=0){notify("資源の保管容量がいっぱいです。倉庫を建設してください。");return;}
+ const mines=facilities().filter(f=>f.open&&f.type==="mine").length;
+ const quarries=facilities().filter(f=>f.open&&f.type==="quarry").length;
+ const coals=facilities().filter(f=>f.open&&f.type==="coal").length;
+ let left=amount;
+ const ore=Math.min(left,Math.floor(amount*(mines?0.55:0)));left-=ore;
+ const stone=Math.min(left,Math.floor(amount*(quarries?0.55:0)));left-=stone;
+ const coal=Math.min(left,coals?left:0);
+ m.ore+=ore;m.stone+=stone;m.coal+=coal;
+ if(left>0)m.ore+=left;
+ m.totalMined+=amount;m.lastProduction=amount;
+ save();render();notify("資源を"+amount+"個採掘しました。");
+}
+function refine(){
+ const m=data.mining;
+ const plants=facilities().filter(f=>f.type==="refinery"&&f.open);
+ const capacity=plants.reduce((s,f)=>s+f.level*30,0);
+ if(capacity<=0){notify("稼働中の精錬所が必要です。");return;}
+ const available=m.ore+m.coal;
+ const amount=Math.min(capacity,available);
+ if(amount<=0){notify("精錬できる鉱石・石炭がありません。");return;}
+ const oreUsed=Math.min(m.ore,amount);
+ const coalUsed=amount-oreUsed;
+ m.ore-=oreUsed;m.coal-=coalUsed;
+ m.metal+=Math.floor(amount*.7);
+ save();render();notify(amount+"個の原料から金属を"+Math.floor(amount*.7)+"個精錬しました。");
+}
+function sellResources(){
+ const m=data.mining;
+ const total=m.ore+m.stone+m.coal+m.metal;
+ if(total<=0){notify("販売できる資源がありません。");return;}
+ const amount=Math.min(100,total);
+ let left=amount;
+ const metal=Math.min(left,m.metal);m.metal-=metal;left-=metal;
+ const ore=Math.min(left,m.ore);m.ore-=ore;left-=ore;
+ const coal=Math.min(left,m.coal);m.coal-=coal;left-=coal;
+ const stone=Math.min(left,m.stone);m.stone-=stone;left-=stone;
+ const revenue=metal*25+ore*12+coal*8+stone*5;
+ data.money+=revenue;m.totalSold+=amount;m.totalIncome+=revenue;m.lastIncome=revenue;
+ save();render();notify(amount+"個の資源を販売し、"+revenue+"Gを獲得しました。");
+}
+function research(){
+ const m=data.mining;
+ const labs=facilities().filter(f=>f.type==="research"&&f.open);
+ if(!labs.length){notify("稼働中の鉱業研究所が必要です。");return;}
+ const cost=500+m.research*100;
+ if(data.money<cost){notify("研究費用が足りません。");return;}
+ data.money-=cost;m.research++;
+ save();render();notify("採掘技術が向上しました。研究レベル："+m.research);
+}
+function advanceDay(){
+ data.day++;
+ let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=25;f.condition=Math.max(0,f.condition-2);}
+  else f.condition=Math.max(0,f.condition-1);
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ data.mining.lastIncome=0;
+ save();render();notify("1日経過。施設維持費："+upkeep+"G。");
+}
+function showReport(){
+ const m=data.mining;
+ notify("【鉱業都市レポート】\n"+
+ "鉱業施設："+facilities().length+"件\n稼働施設："+facilities().filter(f=>f.open).length+"件\n"+
+ "鉱石："+m.ore+"\n石材："+m.stone+"\n石炭："+m.coal+"\n金属："+m.metal+
+ "\n採掘技術："+m.research+"\n累計採掘："+m.totalMined+"\n累計販売："+m.totalSold+
+ "\n累計収益："+m.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
