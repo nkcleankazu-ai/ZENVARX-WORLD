@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V75 — Space Development System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:14px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+select{width:100%;background:#102033;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;margin:5px 0}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V75</b><span>SPACE DEVELOPMENT SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>宇宙開発都市マップ</h3>
+<div id="map"></div>
+<p class="muted">宇宙センター・ロケット発射基地・衛星管制施設を建設し、宇宙開発を進めよう。</p>
+</div>
+<div class="panel">
+<h3>宇宙開発施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>宇宙開発ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>宇宙技術力</small><strong id="tech">0</strong></div>
+<div class="stat"><small>開発ポイント</small><strong id="points">0</strong></div>
+<div class="stat"><small>成功ミッション</small><strong id="missions">0</strong></div>
+<div class="stat"><small>衛星数</small><strong id="satellites">0</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>宇宙開発ミッション</h3>
+<select id="mission">
+<option value="satellite">通信衛星打ち上げ</option>
+<option value="weather">気象観測衛星打ち上げ</option>
+<option value="moon">月面探査計画</option>
+<option value="mars">火星探査計画</option>
+<option value="station">宇宙ステーション建設計画</option>
+</select>
+<div class="buttons">
+<button onclick="launchMission()">ミッション開始</button>
+<button onclick="research()">技術研究</button>
+<button onclick="collectResearch()">研究成果を回収</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">宇宙開発レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">宇宙開発都市の建設を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ center:{name:"宇宙センター",icon:"🚀",cost:3500,capacity:10},
+ launch:{name:"ロケット発射基地",icon:"🛰️",cost:5000,capacity:15},
+ control:{name:"衛星管制施設",icon:"📡",cost:2800,capacity:12},
+ laboratory:{name:"宇宙研究所",icon:"🔬",cost:3200,capacity:14},
+ factory:{name:"宇宙機器工場",icon:"🏭",cost:3000,capacity:10},
+ station:{name:"宇宙ステーション管制所",icon:"🌌",cost:4500,capacity:16}
+};
+const MISSIONS={
+ satellite:{name:"通信衛星打ち上げ",cost:900,days:2,tech:5,points:12,reward:1800,need:["launch","control"]},
+ weather:{name:"気象観測衛星打ち上げ",cost:1200,days:3,tech:8,points:18,reward:2400,need:["launch","laboratory"]},
+ moon:{name:"月面探査計画",cost:2500,days:5,tech:20,points:35,reward:5000,need:["center","launch","laboratory"]},
+ mars:{name:"火星探査計画",cost:4200,days:8,tech:35,points:60,reward:8500,need:["center","launch","laboratory","control"]},
+ station:{name:"宇宙ステーション建設計画",cost:6000,days:10,tech:45,points:90,reward:12000,need:["center","launch","control","station"]}
+};
+let data={money:5000,day:1,space:{}},selected=null,mode="select",message="宇宙開発都市の建設を始めよう。";
+const $=id=>document.getElementById(id);
+function notify(s){message=s;$("message").textContent=s;}
+function normalize(){
+ const o=data.space&&typeof data.space==="object"?data.space:{};
+ data.space={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,Number(f.level)||1),condition:Math.max(0,Math.min(100,Number(f.condition??100))),open:!!f.open})):[],
+  missions:Array.isArray(o.missions)?o.missions.filter(m=>m&&MISSIONS[m.type]&&Number(m.days)>=0).map(m=>({...m,days:Number(m.days)})):[],
+  tech:Math.max(0,Number(o.tech)||0),
+  points:Math.max(0,Number(o.points)||0),
+  satellites:Math.max(0,Number(o.satellites)||0),
+  completed:Math.max(0,Number(o.completed)||0),
+  totalResearch:Math.max(0,Number(o.totalResearch)||0),
+  pendingResearch:Math.max(0,Number(o.pendingResearch)||0),
+  totalIncome:Math.max(0,Number(o.totalIncome)||0),
+  level:Math.max(1,Number(o.level)||1)
+ };
+ data.money=Math.max(0,Number(data.money)||0);
+ data.day=Math.max(1,Number(data.day)||1);
+}
+function load(){
+ try{const s=localStorage.getItem(KEY);if(s){const v=JSON.parse(s);if(v&&typeof v==="object")data={...data,...v};}}
+ catch(e){message="保存データの読み込みに失敗しました。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function facilities(){return data.space.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[data.buildings,data.structures,data.housing?.homes,data.housing?.facilities,
+ data.education?.facilities,data.healthcare?.facilities,data.security?.facilities,
+ data.disaster?.facilities,data.tourism?.facilities,data.waterSystem?.facilities,
+ data.energySystem?.facilities,data.wasteSystem?.facilities,data.financialSystem?.facilities,
+ data.employment?.facilities,data.welfare?.facilities,data.culture?.facilities,
+ data.sports?.facilities,data.entertainment?.facilities,data.hospitality?.facilities,
+ data.foodSystem?.facilities,data.agriculture?.facilities,data.animalHusbandry?.facilities,
+ data.fisheries?.facilities,data.mining?.facilities,data.construction?.facilities,
+ data.architecture?.facilities,data.realEstate?.properties,data.investment?.facilities,
+ data.insurance?.facilities,data.legal?.facilities,data.governance?.facilities,
+ data.international?.facilities,data.industry?.sites];
+ return arrays.some(a=>Array.isArray(a)&&a.some(v=>v&&Number(v.x)===x&&Number(v.y)===y));
+}
+function active(type){return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));}
+function has(type){return active(type).length>0;}
+function power(){return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.onclick=()=>clickCell(x,y);$("map").appendChild(el);
+ }
+ const s=data.space;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("tech").textContent=Math.floor(s.tech);
+ $("points").textContent=Math.floor(s.points);
+ $("missions").textContent=s.completed;
+ $("satellites").textContent=s.satellites;
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>開発能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ const f=at(x,y);selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"space_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=700*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*5);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function launchMission(){
+ const type=$("mission").value,m=MISSIONS[type],s=data.space;
+ if(s.missions.some(v=>v.type===type)){notify("同じミッションが進行中です。");return;}
+ if(s.tech<m.tech){notify("宇宙技術力が不足しています。必要："+m.tech);return;}
+ if(!m.need.every(t=>has(t))){notify("必要な施設をすべて建設・稼働してください。");return;}
+ if(data.money<m.cost){notify("ミッション費用が足りません。");return;}
+ data.money-=m.cost;
+ s.missions.push({type,days:m.days,reward:m.reward,started:data.day});
+ save();render();notify(m.name+"を開始しました。完了まで"+m.days+"日です。");
+}
+function research(){
+ const s=data.space;
+ if(!has("laboratory")){notify("宇宙研究所を稼働してください。");return;}
+ const cost=500;
+ if(data.money<cost){notify("研究費用が足りません。");return;}
+ data.money-=cost;
+ const gain=8+active("laboratory").reduce((v,f)=>v+f.level*3,0);
+ s.pendingResearch+=gain;s.totalResearch+=gain;
+ save();render();notify("研究を実施。研究成果"+gain+"ポイントを獲得しました。回収してください。");
+}
+function collectResearch(){
+ const s=data.space;
+ if(s.pendingResearch<=0){notify("回収できる研究成果がありません。");return;}
+ const gain=s.pendingResearch;s.pendingResearch=0;
+ s.tech+=gain;s.points+=gain;
+ save();render();notify("研究成果を回収。宇宙技術力が"+gain+"上昇しました。");
+}
+function advanceDay(){
+ data.day++;
+ const s=data.space;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=25;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.4);
+ });
+ const completed=[];
+ s.missions.forEach(m=>{
+  m.days=Math.max(0,m.days-1);
+  if(m.days===0)completed.push(m);
+ });
+ s.missions=s.missions.filter(m=>m.days>0);
+ completed.forEach(m=>{
+  const def=MISSIONS[m.type];
+  data.money+=m.reward;s.totalIncome+=m.reward;s.completed++;
+  if(m.type==="satellite"||m.type==="weather")s.satellites++;
+  s.points+=def.points;s.tech+=Math.ceil(def.points/3);
+  s.pendingResearch+=Math.ceil(def.points/4);
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ save();render();
+ notify("1日経過。維持費："+upkeep+"G。完了ミッション："+completed.length+"件。"+
+ (completed.length?"\n"+completed.map(m=>MISSIONS[m.type].name+" 成功").join("\n"):""));
+}
+function showReport(){
+ const s=data.space;
+ notify("【宇宙開発レポート】\n"+
+ "施設数："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "開発能力："+power()+"\n宇宙技術力："+s.tech+"\n開発ポイント："+s.points+
+ "\n衛星数："+s.satellites+"\n成功ミッション："+s.completed+
+ "\n進行中ミッション："+s.missions.length+"\n累計研究："+s.totalResearch+
+ "\n累計収益："+s.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
