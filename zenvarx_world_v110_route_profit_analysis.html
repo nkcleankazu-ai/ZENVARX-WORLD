@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V110 — Route Profit Analysis</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#22334b;--line:#354961;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;color:var(--gold);margin:0 0 13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);padding:12px;border-radius:10px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V110</small>
+<h1>国際港湾・運航ルート収益分析</h1>
+<p>航路別売上・運航コスト・利益率・採算ランキング</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>登録航路</span><strong id="routes">0</strong></div>
+<div class="stat"><span>運航件数</span><strong id="trips">0</strong></div>
+<div class="stat"><span>総売上</span><strong id="revenue">¥0</strong></div>
+<div class="stat"><span>総コスト</span><strong id="cost">¥0</strong></div>
+<div class="stat"><span>営業利益</span><strong id="profit">¥0</strong></div>
+<div class="stat"><span>平均利益率</span><strong id="margin">0%</strong></div>
+</section>
+
+<section class="panel">
+<h2>分析対象ルートを登録</h2>
+<div class="grid">
+<div><label for="origin">出発港</label><input id="origin" maxlength="40" placeholder="出発港"></div>
+<div><label for="destination">到着港</label><input id="destination" maxlength="40" placeholder="到着港"></div>
+<div><label for="distance">航行距離（km）</label><input id="distance" type="number" min="0" max="10000000" value="100"></div>
+<div><label for="estimatedHours">標準運航時間</label><input id="estimatedHours" type="number" min="0" max="100000" step="0.5" value="8"></div>
+</div>
+<div class="actions"><button id="addRoute">航路を登録</button></div>
+</section>
+
+<section class="panel">
+<h2>航路別運航実績を登録</h2>
+<div class="grid">
+<div><label for="routeSelect">対象航路</label><select id="routeSelect"></select></div>
+<div><label for="ship">使用船舶</label><input id="ship" maxlength="40" placeholder="船舶名"></div>
+<div><label for="tripDate">運航日</label><input id="tripDate" type="date"></div>
+<div><label for="tripHours">実際の運航時間</label><input id="tripHours" type="number" min="0" max="100000" step="0.5" value="8"></div>
+<div><label for="revenueInput">運航売上</label><input id="revenueInput" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="fuel">燃料費</label><input id="fuel" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="labor">人件費</label><input id="labor" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="maintenance">整備費</label><input id="maintenance" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="portFee">港湾・通行費</label><input id="portFee" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="misc">その他費用</label><input id="misc" type="number" min="0" max="1000000000" value="0"></div>
+</div>
+<div class="actions"><button id="addTrip">運航実績を記録</button></div>
+<p class="note">実績はV110内の分析データです。V109の運航記録や共通資金には自動反映しません。</p>
+</section>
+
+<section class="panel">
+<h2>航路別採算ランキング</h2>
+<div id="ranking"></div>
+</section>
+
+<section class="panel">
+<h2>航路・運航実績一覧</h2>
+<div class="grid">
+<div><label for="view">表示内容</label><select id="view">
+<option value="routes">航路一覧</option>
+<option value="trips">運航実績一覧</option>
+</select></div>
+<div><label for="sort">並び順</label><select id="sort">
+<option value="profit">利益が高い順</option>
+<option value="revenue">売上が高い順</option>
+<option value="cost">コストが高い順</option>
+<option value="new">新しい順</option>
+</select></div>
+</div>
+<div id="list"></div>
+</section>
+
+<section class="panel">
+<h2>選択データの削除</h2>
+<div><label for="deleteTarget">削除対象</label><select id="deleteTarget"></select></div>
+<div class="actions"><button id="delete" class="danger">選択データを削除</button></div>
+<div class="actions">
+<button id="export" class="secondary">CSV書き出し</button>
+<button id="reset" class="danger">V110データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V110 · ROUTE PROFIT ANALYSIS</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT="zenvarx-continent-v2";
+const KEY="routeProfitAnalysisV110";
+const $=id=>document.getElementById(id);
+const yen=v=>"¥"+Math.floor(v).toLocaleString("ja-JP");
+let state={routes:[],trips:[],nextRouteId:1,nextTripId:1};
+const expenseKeys=["fuel","labor","maintenance","portFee","misc"];
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const x=JSON.parse(localStorage.getItem(ROOT)||"{}");
+  return x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+ }catch(e){return {};}
+}
+function save(){
+ const root=readRoot();root[KEY]=state;
+ try{localStorage.setItem(ROOT,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function readNumber(id,max=1000000000){
+ const v=Number($(id).value);
+ if(!Number.isFinite(v)||v<0||v>max)return null;
+ return v;
+}
+function cost(t){return expenseKeys.reduce((a,k)=>a+t[k],0);}
+function profit(t){return t.revenue-cost(t);}
+function load(){
+ const raw=readRoot()[KEY];
+ if(!raw||typeof raw!=="object")return;
+ state.routes=Array.isArray(raw.routes)?raw.routes:[];
+ state.trips=Array.isArray(raw.trips)?raw.trips:[];
+ state.nextRouteId=Math.max(1,Math.floor(Number(raw.nextRouteId)||1));
+ state.nextTripId=Math.max(1,Math.floor(Number(raw.nextTripId)||1));
+ state.routes=state.routes.filter(x=>x&&typeof x==="object").map(x=>({
+  id:Math.max(1,Math.floor(Number(x.id)||1)),
+  origin:String(x.origin||"").slice(0,40),
+  destination:String(x.destination||"").slice(0,40),
+  distance:Math.max(0,Number(x.distance)||0),
+  estimatedHours:Math.max(0,Number(x.estimatedHours)||0)
+ }));
+ state.trips=state.trips.filter(x=>x&&typeof x==="object").map(x=>({
+  id:Math.max(1,Math.floor(Number(x.id)||1)),
+  routeId:Math.max(1,Math.floor(Number(x.routeId)||1)),
+  ship:String(x.ship||"").slice(0,40),
+  date:String(x.date||""),
+  hours:Math.max(0,Number(x.hours)||0),
+  revenue:Math.max(0,Math.floor(Number(x.revenue)||0)),
+  fuel:Math.max(0,Math.floor(Number(x.fuel)||0)),
+  labor:Math.max(0,Math.floor(Number(x.labor)||0)),
+  maintenance:Math.max(0,Math.floor(Number(x.maintenance)||0)),
+  portFee:Math.max(0,Math.floor(Number(x.portFee)||0)),
+  misc:Math.max(0,Math.floor(Number(x.misc)||0))
+ }));
+ state.nextRouteId=Math.max(state.nextRouteId,...state.routes.map(x=>x.id+1),1);
+ state.nextTripId=Math.max(state.nextTripId,...state.trips.map(x=>x.id+1),1);
+}
+function addRoute(){
+ const origin=$("origin").value.trim(),destination=$("destination").value.trim();
+ const distance=readNumber("distance",10000000),hours=readNumber("estimatedHours",100000);
+ if(!origin||!destination){say("出発港と到着港を入力してください。");return;}
+ if(origin===destination){say("出発港と到着港は別々にしてください。");return;}
+ if(distance===null||hours===null){say("距離と時間を正しく入力してください。");return;}
+ if(state.routes.some(r=>r.origin===origin&&r.destination===destination)){say("同じ航路が登録済みです。");return;}
+ const r={id:state.nextRouteId++,origin,destination,distance,estimatedHours:hours};
+ state.routes.unshift(r);
+ if(!save()){state.routes.shift();state.nextRouteId--;return;}
+ $("origin").value="";$("destination").value="";
+ render();say("航路を登録しました。");
+}
+function addTrip(){
+ const routeId=Number($("routeSelect").value);
+ const route=state.routes.find(r=>r.id===routeId);
+ const ship=$("ship").value.trim(),date=$("tripDate").value;
+ const hours=readNumber("tripHours",100000),revenue=readNumber("revenueInput");
+ if(!route){say("先に航路を登録してください。");return;}
+ if(!ship||!date){say("船舶名と運航日を入力してください。");return;}
+ const parsed=new Date(date+"T00:00:00");
+ if(Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date){say("運航日を確認してください。");return;}
+ if(hours===null||revenue===null){say("時間と売上を正しく入力してください。");return;}
+ const expenses={};
+ for(const k of expenseKeys){
+  const id={fuel:"fuel",labor:"labor",maintenance:"maintenance",portFee:"portFee",misc:"misc"}[k];
+  expenses[k]=readNumber(id);
+  if(expenses[k]===null){say("各費用は0以上10億円以下で入力してください。");return;}
+  expenses[k]=Math.floor(expenses[k]);
+ }
+ const t={id:state.nextTripId++,routeId,ship,date,hours,revenue:Math.floor(revenue),...expenses};
+ if(!Number.isSafeInteger(cost(t)+t.revenue)){say("合計金額が上限を超えています。");state.nextTripId--;return;}
+ state.trips.unshift(t);
+ if(!save()){state.trips.shift();state.nextTripId--;return;}
+ $("ship").value="";
+ $("revenueInput").value="0";
+ for(const id of expenseKeys)$(({fuel:"fuel",labor:"labor",maintenance:"maintenance",portFee:"portFee",misc:"misc"})[id]).value="0";
+ render();say("運航実績を記録しました。収支："+yen(profit(t)));
+}
+function routeFor(id){return state.routes.find(r=>r.id===id);}
+function row(title,detail,right){
+ const d=document.createElement("div");d.className="item";
+ const left=document.createElement("div"),strong=document.createElement("strong"),small=document.createElement("small"),span=document.createElement("span");
+ strong.textContent=title;small.textContent=detail;span.className="pill";span.textContent=right;
+ left.append(strong,small);d.append(left,span);return d;
+}
+function stats(){
+ const totalRevenue=state.trips.reduce((a,t)=>a+t.revenue,0);
+ const totalCost=state.trips.reduce((a,t)=>a+cost(t),0);
+ const totalProfit=totalRevenue-totalCost;
+ const margin=totalRevenue?totalProfit/totalRevenue*100:0;
+ $("routes").textContent=state.routes.length;
+ $("trips").textContent=state.trips.length;
+ $("revenue").textContent=yen(totalRevenue);
+ $("cost").textContent=yen(totalCost);
+ $("profit").textContent=yen(totalProfit);
+ $("margin").textContent=margin.toFixed(1)+"%";
+}
+function summaries(){
+ return state.routes.map(r=>{
+  const trips=state.trips.filter(t=>t.routeId===r.id);
+  const revenue=trips.reduce((a,t)=>a+t.revenue,0);
+  const expenses=trips.reduce((a,t)=>a+cost(t),0);
+  const p=revenue-expenses;
+  return {route:r,trips:trips.length,revenue,cost:expenses,profit:p,margin:revenue?100*p/revenue:0};
+ });
+}
+function render(){
+ stats();
+ const oldRoute=$("routeSelect").value,routeSelect=$("routeSelect");routeSelect.replaceChildren();
+ for(const r of state.routes){
+  const o=document.createElement("option");o.value=String(r.id);o.textContent=r.origin+" → "+r.destination;routeSelect.append(o);
+ }
+ if(state.routes.some(r=>String(r.id)===oldRoute))routeSelect.value=oldRoute;
+ const summariesList=summaries().sort((a,b)=>b.profit-a.profit);
+ const ranking=$("ranking");ranking.replaceChildren();
+ if(!summariesList.length){const e=document.createElement("div");e.className="empty";e.textContent="登録航路はありません。";ranking.append(e);}
+ for(const x of summariesList){
+  ranking.append(row(x.route.origin+" → "+x.route.destination,x.trips+"運航 / 売上 "+yen(x.revenue)+" / コスト "+yen(x.cost),"利益 "+yen(x.profit)));
+ }
+ const view=$("view").value,sort=$("sort").value,list=$("list");list.replaceChildren();
+ if(view==="routes"){
+  let data=[...summariesList];
+  if(sort==="revenue")data.sort((a,b)=>b.revenue-a.revenue);
+  if(sort==="cost")data.sort((a,b)=>b.cost-a.cost);
+  if(sort==="new")data.sort((a,b)=>b.route.id-a.route.id);
+  if(sort==="profit")data.sort((a,b)=>b.profit-a.profit);
+  if(!data.length){const e=document.createElement("div");e.className="empty";e.textContent="航路はありません。";list.append(e);}
+  for(const x of data)list.append(row(x.route.origin+" → "+x.route.destination,x.route.distance+" km / 標準 "+x.route.estimatedHours+"時間 / "+x.trips+"運航","利益率 "+x.margin.toFixed(1)+"%"));
+ }else{
+  let data=[...state.trips];
+  if(sort==="profit")data.sort((a,b)=>profit(b)-profit(a));
+  if(sort==="revenue")data.sort((a,b)=>b.revenue-a.revenue);
+  if(sort==="cost")data.sort((a,b)=>cost(b)-cost(a));
+  if(sort==="new")data.sort((a,b)=>b.id-a.id);
+  if(!data.length){const e=document.createElement("div");e.className="empty";e.textContent="運航実績はありません。";list.append(e);}
+  for(const t of data){
+   const r=routeFor(t.routeId);
+   list.append(row("#"+t.id+" "+t.ship,r?(r.origin+" → "+r.destination):"削除済み航路"+" / "+t.date+" / 売上 "+yen(t.revenue)+" / コスト "+yen(cost(t)), "収支 "+yen(profit(t))));
+  }
+ }
+ const target=$("deleteTarget"),old=target.value;target.replaceChildren();
+ for(const r of state.routes){
+  const o=document.createElement("option");o.value="route:"+r.id;o.textContent="航路："+r.origin+" → "+r.destination;target.append(o);
+ }
+ for(const t of state.trips){
+  const o=document.createElement("option");o.value="trip:"+t.id;o.textContent="実績："+t.ship+" #"+t.id;target.append(o);
+ }
+ if([...target.options].some(o=>o.value===old))target.value=old;
+ $("delete").disabled=!target.options.length;
+}
+function deleteItem(){
+ const value=$("deleteTarget").value;
+ if(!value){say("削除するデータを選択してください。");return;}
+ if(!confirm("選択したデータを削除しますか？"))return;
+ const [type,idText]=value.split(":"),id=Number(idText);
+ if(type==="route"){
+  const index=state.routes.findIndex(r=>r.id===id);
+  if(index<0)return;
+  const removed=state.routes.splice(index,1)[0];
+  if(!save()){state.routes.splice(index,0,removed);return;}
+ }else if(type==="trip"){
+  const index=state.trips.findIndex(t=>t.id===id);
+  if(index<0)return;
+  const removed=state.trips.splice(index,1)[0];
+  if(!save()){state.trips.splice(index,0,removed);return;}
+ }else return;
+ render();say("データを削除しました。");
+}
+function exportCSV(){
+ const rows=[["種別","ID","船舶","出発港","到着港","日付","距離km","時間","売上","燃料費","人件費","整備費","港湾費","その他費","コスト","利益"]];
+ for(const r of state.routes)rows.push(["航路",r.id,"",r.origin,r.destination,"",r.distance,r.estimatedHours,"","","","","","","",""]);
+ for(const t of state.trips){
+  const r=routeFor(t.routeId);
+  rows.push(["運航実績",t.id,t.ship,r?r.origin:"",r?r.destination:"",t.date,r?r.distance:"",t.hours,t.revenue,t.fuel,t.labor,t.maintenance,t.portFee,t.misc,cost(t),profit(t)]);
+ }
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v110_route_profit_analysis.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V110の航路・運航分析データだけを初期化します。よろしいですか？"))return;
+ const old=state;state={routes:[],trips:[],nextRouteId:1,nextTripId:1};
+ if(!save()){state=old;return;}
+ render();say("V110データを初期化しました。");
+}
+$("addRoute").addEventListener("click",addRoute);
+$("addTrip").addEventListener("click",addTrip);
+$("view").addEventListener("change",render);
+$("sort").addEventListener("change",render);
+$("delete").addEventListener("click",deleteItem);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
