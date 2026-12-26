@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V107 — Port Arrival Scheduler</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#22334b;--line:#354961;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;color:var(--gold);margin:0 0 13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);padding:12px;border-radius:10px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V107</small>
+<h1>国際港湾・入港予約スケジュール</h1>
+<p>船舶の入港予約・時間枠管理・予約承認・キャンセル</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>予約総数</span><strong id="total">0</strong></div>
+<div class="stat"><span>予約受付中</span><strong id="pending">0</strong></div>
+<div class="stat"><span>承認済み</span><strong id="approved">0</strong></div>
+<div class="stat"><span>入港完了</span><strong id="completed">0</strong></div>
+<div class="stat"><span>キャンセル</span><strong id="cancelled">0</strong></div>
+<div class="stat"><span>予約使用料合計</span><strong id="fees">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>新規入港予約</h2>
+<div class="grid">
+<div><label for="ship">船舶名</label><input id="ship" maxlength="40" placeholder="船舶名"></div>
+<div><label for="company">運航会社</label><input id="company" maxlength="40" placeholder="運航会社名"></div>
+<div><label for="port">入港予定港</label><input id="port" maxlength="40" placeholder="港湾名"></div>
+<div><label for="date">入港予定日</label><input id="date" type="date"></div>
+<div><label for="time">入港予定時刻</label><input id="time" type="time" value="09:00"></div>
+<div><label for="duration">利用予定時間</label>
+<select id="duration">
+<option value="2">2時間</option>
+<option value="4">4時間</option>
+<option value="6">6時間</option>
+<option value="8">8時間</option>
+<option value="12">12時間</option>
+<option value="24">24時間</option>
+</select></div>
+<div><label for="size">船舶規模</label>
+<select id="size">
+<option value="small">小型</option>
+<option value="medium">中型</option>
+<option value="large">大型</option>
+</select></div>
+<div><label for="cargo">主な積荷</label><input id="cargo" maxlength="50" placeholder="積荷の種類"></div>
+</div>
+<div class="actions"><button id="create">入港予約を申請</button></div>
+<p class="note">予約はV107内で管理されます。予約申請時点では入港許可や共通資金の決済は行いません。</p>
+</section>
+
+<section class="panel">
+<h2>予約一覧・管制操作</h2>
+<div class="grid">
+<div><label for="filter">表示する予約</label>
+<select id="filter">
+<option value="all">すべて</option>
+<option value="pending">受付中</option>
+<option value="approved">承認済み</option>
+<option value="completed">入港完了</option>
+<option value="cancelled">キャンセル</option>
+</select></div>
+<div><label for="sort">並び順</label>
+<select id="sort">
+<option value="date">予定日時順</option>
+<option value="new">新しい順</option>
+</select></div>
+</div>
+<div id="list"></div>
+</section>
+
+<section class="panel">
+<h2>予約詳細・操作</h2>
+<div><label for="selected">操作対象</label><select id="selected"></select></div>
+<div class="actions">
+<button id="approve">予約を承認</button>
+<button id="complete" class="secondary">入港完了</button>
+<button id="cancel" class="danger">予約キャンセル</button>
+</div>
+<p class="note">承認・完了・キャンセルは予約記録の状態を変更します。実際の船舶移動やV106の船舶状態は自動変更しません。</p>
+</section>
+
+<section class="panel">
+<h2>予約履歴</h2>
+<div id="history"></div>
+<div class="actions">
+<button id="export" class="secondary">CSV書き出し</button>
+<button id="reset" class="danger">V107データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V107 · PORT ARRIVAL SCHEDULER</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT="zenvarx-continent-v2";
+const KEY="portArrivalSchedulerV107";
+const $=id=>document.getElementById(id);
+const sizes={small:"小型",medium:"中型",large:"大型"};
+let state={reservations:[],history:[],nextId:1,fees:0};
+const n=v=>Math.max(0,Math.floor(Number(v)||0));
+const yen=v=>"¥"+n(v).toLocaleString("ja-JP");
+function message(t){$("message").textContent=t;}
+function rootData(){
+ try{
+  const x=JSON.parse(localStorage.getItem(ROOT)||"{}");
+  return x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+ }catch(e){return {};}
+}
+function save(){
+ const r=rootData();r[KEY]=state;
+ try{localStorage.setItem(ROOT,JSON.stringify(r));return true;}
+ catch(e){message("保存できませんでした。");return false;}
+}
+function log(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,100);
+}
+function load(){
+ const x=rootData()[KEY];
+ if(!x||typeof x!=="object")return;
+ state={
+  reservations:Array.isArray(x.reservations)?x.reservations:[],
+  history:Array.isArray(x.history)?x.history:[],
+  nextId:n(x.nextId)||1,
+  fees:n(x.fees)
+ };
+ state.reservations=state.reservations.filter(r=>r&&typeof r==="object").map(r=>({
+  id:n(r.id)||1,
+  ship:String(r.ship||"").slice(0,40),
+  company:String(r.company||"").slice(0,40),
+  port:String(r.port||"").slice(0,40),
+  date:String(r.date||""),
+  time:String(r.time||""),
+  duration:[2,4,6,8,12,24].includes(n(r.duration))?n(r.duration):2,
+  size:Object.hasOwn(sizes,r.size)?r.size:"small",
+  cargo:String(r.cargo||"").slice(0,50),
+  fee:n(r.fee),
+  status:["pending","approved","completed","cancelled"].includes(r.status)?r.status:"pending",
+  created:String(r.created||"")
+ }));
+ state.nextId=Math.max(state.nextId,...state.reservations.map(r=>r.id+1),1);
+}
+function fee(r){
+ const base={small:1000,medium:3000,large:6000}[r.size]||1000;
+ return base*r.duration;
+}
+function validDate(date,time){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(time))return false;
+ const d=new Date(date+"T"+time+":00");
+ return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===date;
+}
+function overlaps(a,b){
+ const startA=new Date(a.date+"T"+a.time+":00").getTime();
+ const endA=startA+a.duration*3600000;
+ const startB=new Date(b.date+"T"+b.time+":00").getTime();
+ const endB=startB+b.duration*3600000;
+ return startA<endB&&startB<endA;
+}
+function create(){
+ const r={
+  id:state.nextId,
+  ship:$("ship").value.trim(),
+  company:$("company").value.trim(),
+  port:$("port").value.trim(),
+  date:$("date").value,
+  time:$("time").value,
+  duration:n($("duration").value),
+  size:$("size").value,
+  cargo:$("cargo").value.trim(),
+  status:"pending",
+  fee:0,
+  created:new Date().toLocaleString("ja-JP")
+ };
+ if(!r.ship||!r.company||!r.port||!r.cargo){message("船舶・運航会社・港湾・積荷を入力してください。");return;}
+ if(!validDate(r.date,r.time)){message("入港予定日時を正しく入力してください。");return;}
+ if(!Object.hasOwn(sizes,r.size)||!r.duration){message("予約内容を確認してください。");return;}
+ const duplicate=state.reservations.some(x=>x.status!=="cancelled"&&x.ship.toLowerCase()===r.ship.toLowerCase()&&x.date===r.date&&x.time===r.time);
+ if(duplicate){message("同じ船舶・日時の予約がすでにあります。");return;}
+ r.fee=fee(r);
+ state.nextId++;
+ state.reservations.unshift(r);
+ log("予約申請 #"+r.id+" "+r.ship+" / "+r.port+" / "+r.date+" "+r.time);
+ if(!save()){
+  state.reservations.shift();state.nextId--;state.history.shift();return;
+ }
+ render();
+ $("ship").value="";$("company").value="";$("cargo").value="";
+ message("入港予約を受け付けました。");
+}
+function selected(){
+ return state.reservations.find(r=>r.id===n($("selected").value));
+}
+function updateStatus(status){
+ const r=selected();
+ if(!r){message("操作する予約を選択してください。");return;}
+ const allowed={
+  approved:["pending"],
+  completed:["approved"],
+  cancelled:["pending","approved"]
+ };
+ if(!allowed[status]||!allowed[status].includes(r.status)){
+  message("現在の状態ではこの操作はできません。");return;
+ }
+ const old=r.status;
+ r.status=status;
+ const labels={approved:"予約承認",completed:"入港完了",cancelled:"予約キャンセル"};
+ log(labels[status]+" #"+r.id+" "+r.ship);
+ if(!save()){r.status=old;state.history.shift();return;}
+ render();
+ message(labels[status]+"を記録しました。");
+}
+function item(title,detail,right){
+ const d=document.createElement("div");d.className="item";
+ const left=document.createElement("div");
+ const strong=document.createElement("strong");strong.textContent=title;
+ const small=document.createElement("small");small.textContent=detail;
+ const span=document.createElement("span");span.className="pill";span.textContent=right;
+ left.append(strong,small);d.append(left,span);return d;
+}
+function statusName(s){
+ return {pending:"受付中",approved:"承認済み",completed:"入港完了",cancelled:"キャンセル"}[s]||"不明";
+}
+function render(){
+ const all=state.reservations;
+ $("total").textContent=all.length;
+ $("pending").textContent=all.filter(r=>r.status==="pending").length;
+ $("approved").textContent=all.filter(r=>r.status==="approved").length;
+ $("completed").textContent=all.filter(r=>r.status==="completed").length;
+ $("cancelled").textContent=all.filter(r=>r.status==="cancelled").length;
+ $("fees").textContent=yen(state.fees);
+ const filter=$("filter").value,sort=$("sort").value;
+ let visible=all.filter(r=>filter==="all"||r.status===filter);
+ visible=[...visible].sort((a,b)=>sort==="new"?b.id-a.id:(a.date+"T"+a.time).localeCompare(b.date+"T"+b.time));
+ const list=$("list");list.replaceChildren();
+ if(!visible.length){const e=document.createElement("div");e.className="empty";e.textContent="該当する予約はありません。";list.append(e);}
+ for(const r of visible){
+  list.append(item("#"+r.id+" "+r.ship,r.port+" / "+r.date+" "+r.time+" / "+r.duration+"時間 / "+sizes[r.size]+" / "+yen(r.fee),statusName(r.status)));
+ }
+ const old=$("selected").value,sel=$("selected");sel.replaceChildren();
+ for(const r of all){
+  const o=document.createElement("option");o.value=String(r.id);
+  o.textContent="#"+r.id+" "+r.ship+"（"+statusName(r.status)+"）";sel.append(o);
+ }
+ if(all.some(r=>String(r.id)===old))sel.value=old;
+ const r=selected();
+ $("approve").disabled=!r||r.status!=="pending";
+ $("complete").disabled=!r||r.status!=="approved";
+ $("cancel").disabled=!r||!["pending","approved"].includes(r.status);
+ const h=$("history");h.replaceChildren();
+ if(!state.history.length){const e=document.createElement("div");e.className="empty";e.textContent="履歴はありません。";h.append(e);}
+ for(const x of state.history)h.append(item(String(x.text||""),String(x.at||""),"記録"));
+}
+function exportCSV(){
+ const rows=[["ID","船舶","運航会社","港湾","予定日","予定時刻","利用時間","規模","積荷","使用料","状態"]];
+ for(const r of state.reservations)rows.push([r.id,r.ship,r.company,r.port,r.date,r.time,r.duration,sizes[r.size],r.cargo,r.fee,statusName(r.status)]);
+ const quote=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v107_arrival_reservations.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ message("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V107の予約データだけを初期化します。よろしいですか？"))return;
+ const old=state;
+ state={reservations:[],history:[],nextId:1,fees:0};
+ if(!save()){state=old;return;}
+ render();message("V107データを初期化しました。");
+}
+$("create").addEventListener("click",create);
+$("approve").addEventListener("click",()=>updateStatus("approved"));
+$("complete").addEventListener("click",()=>updateStatus("completed"));
+$("cancel").addEventListener("click",()=>updateStatus("cancelled"));
+$("filter").addEventListener("change",render);
+$("sort").addEventListener("change",render);
+$("selected").addEventListener("change",render);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
