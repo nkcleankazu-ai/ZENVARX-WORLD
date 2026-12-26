@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V84 — Vehicle Fleet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #314963}
+h1{font-size:21px;margin:0 0 5px}
+.sub,.muted{font-size:12px;color:#9eb4ca}
+main{max-width:900px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #304963;border-radius:14px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat{background:#223a53;padding:11px;border-radius:10px}
+.stat small{display:block;color:#9eb4ca;font-size:11px}
+.stat strong{font-size:20px}
+.item{background:#213951;border-radius:10px;padding:12px;margin:8px 0}
+button,select{background:#315879;color:white;border:0;border-radius:9px;padding:10px 12px;font-size:13px}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+button.green{background:#26765d}
+button.secondary{background:#46566b}
+button.danger{background:#873d48}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.bar{height:8px;background:#0d1b2a;border-radius:8px;overflow:hidden;margin:7px 0}
+.bar span{display:block;height:100%;background:#51b99b}
+.tag{font-size:11px;background:#315879;border-radius:20px;padding:4px 8px;display:inline-block}
+footer{text-align:center;color:#7189a2;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V84</h1>
+<div class="sub">VEHICLE FLEET · 車両・車庫・整備管理</div>
+</header>
+<main>
+<section class="panel">
+<h2>車両管理ステータス</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0</strong></div>
+<div class="stat"><small>保有車両</small><strong id="total">0</strong></div>
+<div class="stat"><small>稼働可能</small><strong id="available">0</strong></div>
+<div class="stat"><small>車両維持費</small><strong id="maintenance">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>車両購入</h2>
+<div id="shop"></div>
+</section>
+
+<section class="panel">
+<h2>車庫・整備施設</h2>
+<div class="muted">車庫を増設すると保有できる車両数が増加します。</div>
+<div class="item">
+<strong>標準車庫</strong>
+<div id="garageInfo" class="muted"></div>
+<button class="green" onclick="buildGarage()">車庫を増設する</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>保有車両一覧</h2>
+<div id="fleet"></div>
+</section>
+
+<section class="panel">
+<h2>車両管理履歴</h2>
+<div id="history"></div>
+</section>
+
+<section class="panel">
+<h2>日次管理</h2>
+<div class="row">
+<button onclick="advanceDay()">1日進める</button>
+<button class="secondary" onclick="saveGame()">保存</button>
+<button class="danger" onclick="resetFleet()">V84データ初期化</button>
+</div>
+</section>
+</main>
+<footer>ZENVARX WORLD · V84 VEHICLE FLEET</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+
+const vehicleTypes={
+ truck:{name:"大型輸送トラック",cost:1200,capacity:100,maintenance:35,speed:2},
+ van:{name:"配送バン",cost:700,capacity:45,maintenance:20,speed:3},
+ electric:{name:"電動配送車",cost:950,capacity:55,maintenance:15,speed:3},
+ utility:{name:"作業車",cost:850,capacity:60,maintenance:25,speed:2}
+};
+
+let state={
+ money:5000,
+ garages:1,
+ nextId:1,
+ vehicles:[],
+ history:[]
+};
+
+function readRoot(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return {};
+  const value=JSON.parse(raw);
+  return value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ }catch(e){return {};}
+}
+
+function loadGame(){
+ const root=readRoot();
+ if(Number.isFinite(root.money))state.money=root.money;
+ const saved=root.vehicleFleetV84;
+ if(!saved||typeof saved!=="object")return;
+ if(Number.isFinite(saved.garages))state.garages=Math.max(1,saved.garages);
+ if(Number.isFinite(saved.nextId))state.nextId=Math.max(1,saved.nextId);
+ if(Array.isArray(saved.vehicles)){
+  state.vehicles=saved.vehicles.filter(v=>
+   v&&Number.isInteger(v.id)&&vehicleTypes[v.type]&&
+   Number.isFinite(v.condition)&&Number.isFinite(v.distance)
+  );
+ }
+ if(Array.isArray(saved.history))state.history=saved.history.slice(0,30);
+}
+
+function saveGame(){
+ const root=readRoot();
+ root.money=state.money;
+ root.vehicleFleetV84={
+  garages:state.garages,
+  nextId:state.nextId,
+  vehicles:state.vehicles,
+  history:state.history
+ };
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+ }catch(e){
+  alert("保存できませんでした。");
+ }
+}
+
+function addHistory(message){
+ state.history.unshift("DAY "+(Number(readRoot().day)||1)+" · "+message);
+ state.history=state.history.slice(0,30);
+}
+
+function garageCapacity(){
+ return state.garages*5;
+}
+
+function maintenanceCost(){
+ return state.vehicles.reduce((sum,v)=>{
+  return sum+vehicleTypes[v.type].maintenance;
+ },0);
+}
+
+function availableVehicles(){
+ return state.vehicles.filter(v=>v.condition>=25&&!v.inUse).length;
+}
+
+function buyVehicle(type){
+ const spec=vehicleTypes[type];
+ if(!spec)return;
+ if(state.vehicles.length>=garageCapacity()){
+  alert("車庫の空きがありません。車庫を増設してください。");
+  return;
+ }
+ if(state.money<spec.cost){
+  alert("資金が不足しています。");
+  return;
+ }
+ state.money-=spec.cost;
+ state.vehicles.push({
+  id:state.nextId++,
+  type,
+  condition:100,
+  distance:0,
+  inUse:false
+ });
+ addHistory(spec.name+"を購入しました。");
+ saveGame();
+ render();
+}
+
+function buildGarage(){
+ const cost=1000*state.garages;
+ if(state.money<cost){
+  alert("資金が不足しています。");
+  return;
+ }
+ state.money-=cost;
+ state.garages++;
+ addHistory("車庫を増設しました。保有上限："+garageCapacity()+"台");
+ saveGame();
+ render();
+}
+
+function repairVehicle(id){
+ const vehicle=state.vehicles.find(v=>v.id===id);
+ if(!vehicle)return;
+ if(vehicle.condition>=100){
+  alert("この車両は整備不要です。");
+  return;
+ }
+ const cost=Math.ceil((100-vehicle.condition)*8);
+ if(state.money<cost){
+  alert("整備資金が不足しています。");
+  return;
+ }
+ state.money-=cost;
+ vehicle.condition=100;
+ addHistory("車両 #"+id+" の整備が完了しました。");
+ saveGame();
+ render();
+}
+
+function retireVehicle(id){
+ const vehicle=state.vehicles.find(v=>v.id===id);
+ if(!vehicle)return;
+ if(vehicle.inUse){
+  alert("稼働中の車両は売却できません。");
+  return;
+ }
+ if(!confirm("車両 #"+id+" を売却しますか？"))return;
+ const spec=vehicleTypes[vehicle.type];
+ const refund=Math.floor(spec.cost*0.35*(vehicle.condition/100));
+ state.money+=refund;
+ state.vehicles=state.vehicles.filter(v=>v.id!==id);
+ addHistory("車両 #"+id+" を売却。売却額："+refund);
+ saveGame();
+ render();
+}
+
+function advanceDay(){
+ const cost=maintenanceCost();
+ if(state.money<cost){
+  alert("維持費が不足しています。車両の売却などで資金を確保してください。");
+  return;
+ }
+ state.money-=cost;
+ state.vehicles.forEach(v=>{
+  if(v.inUse){
+   v.distance+=20;
+   v.condition=Math.max(0,v.condition-3);
+  }else{
+   v.condition=Math.max(0,v.condition-0.5);
+  }
+ });
+ addHistory("車両維持費 "+cost+" を支払いました。");
+ const root=readRoot();
+ root.day=(Number(root.day)||1)+1;
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+ }catch(e){}
+ saveGame();
+ render();
+}
+
+function resetFleet(){
+ if(!confirm("V84の車両データだけを初期化しますか？"))return;
+ state.garages=1;
+ state.nextId=1;
+ state.vehicles=[];
+ state.history=[];
+ saveGame();
+ render();
+}
+
+function render(){
+ document.getElementById("money").textContent=state.money.toLocaleString();
+ document.getElementById("total").textContent=state.vehicles.length;
+ document.getElementById("available").textContent=availableVehicles();
+ document.getElementById("maintenance").textContent=maintenanceCost().toLocaleString();
+ document.getElementById("garageInfo").textContent=
+  "車庫数："+state.garages+" · 保有上限："+garageCapacity()+"台 · 使用中："+state.vehicles.length+"台";
+
+ document.getElementById("shop").innerHTML=
+  Object.entries(vehicleTypes).map(([key,v])=>`
+   <div class="item">
+    <strong>${v.name}</strong>
+    <div class="muted">価格 ${v.cost.toLocaleString()} · 積載 ${v.capacity} · 日次維持費 ${v.maintenance}</div>
+    <button onclick="buyVehicle('${key}')">購入する</button>
+   </div>
+  `).join("");
+
+ document.getElementById("fleet").innerHTML=state.vehicles.length?
+  state.vehicles.map(v=>{
+   const spec=vehicleTypes[v.type];
+   return `<div class="item">
+    <strong>#${v.id} ${spec.name}</strong>
+    <div class="muted">走行距離 ${v.distance} km · 状態 ${Math.floor(v.condition)}%</div>
+    <div class="bar"><span style="width:${v.condition}%"></span></div>
+    <div class="row">
+     <button onclick="repairVehicle(${v.id})">整備する</button>
+     <button class="danger" onclick="retireVehicle(${v.id})">売却する</button>
+    </div>
+   </div>`;
+  }).join(""):"<div class='muted'>車両はまだありません。</div>";
+
+ document.getElementById("history").innerHTML=state.history.length?
+  state.history.map(x=>"<div class='item'>"+escapeHTML(x)+"</div>").join("")
+  :"<div class='muted'>履歴はありません。</div>";
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+loadGame();
+render();
+</script>
+</body>
+</html>
