@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V72 — City Legal System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V72</b><span>CITY LEGAL SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>法務都市マップ</h3>
+<div id="map"></div>
+<p class="muted">裁判所・法律事務所・調停センターを建設し、都市の契約・紛争・権利を管理しよう。</p>
+</div>
+<div class="panel">
+<h3>法務施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>法務都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>信頼度</small><strong id="trust">0</strong></div>
+<div class="stat"><small>未解決案件</small><strong id="cases">0件</strong></div>
+<div class="stat"><small>解決案件</small><strong id="resolved">0件</strong></div>
+<div class="stat"><small>累計収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>法務事業管理</h3>
+<div class="buttons">
+<button onclick="acceptCase()">法律相談を受ける</button>
+<button onclick="resolveCase()">案件を解決する</button>
+<button onclick="mediateCase()">調停を行う</button>
+<button onclick="reviewContract()">契約書を審査</button>
+<button onclick="collectFees()">報酬を回収</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">法務都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">法務都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ court:{name:"裁判所",icon:"⚖️",cost:3000,capacity:5},
+ office:{name:"法律事務所",icon:"🏛️",cost:1800,capacity:8},
+ mediation:{name:"調停センター",icon:"🤝",cost:1600,capacity:7},
+ notary:{name:"公証・契約センター",icon:"📜",cost:2000,capacity:8},
+ rights:{name:"権利保護センター",icon:"🛡️",cost:2200,capacity:6},
+ consultation:{name:"法律相談所",icon:"💬",cost:1200,capacity:6}
+};
+let data={money:5000,day:1,legal:{}};
+let selected=null,mode="select",message="法務都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.legal&&typeof data.legal==="object"?data.legal:{};
+ data.legal={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  cases:Array.isArray(o.cases)?o.cases.filter(c=>c&&typeof c==="object").map(c=>({...c,fee:Math.max(0,n(c.fee)),difficulty:Math.max(1,n(c.difficulty)||1)})):[],
+  trust:Math.max(0,Math.min(100,n(o.trust??40))),
+  totalIncome:n(o.totalIncome),
+  totalResolved:Math.max(0,n(o.totalResolved)),
+  totalMediated:Math.max(0,n(o.totalMediated)),
+  contractReviews:Math.max(0,n(o.contractReviews)),
+  pendingFees:Math.max(0,n(o.pendingFees)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.legal.facilities;}
+function cases(){return data.legal.cases;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.realEstate&&data.realEstate.properties,data.investment&&data.investment.facilities,
+ data.insurance&&data.insurance.facilities,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function capacity(){
+ return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const l=data.legal;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("trust").textContent=Math.floor(l.trust)+"/100";
+ $("cases").textContent=cases().filter(c=>!c.resolved).length+"件";
+ $("resolved").textContent=l.totalResolved+"件";
+ $("income").textContent=Math.floor(l.totalIncome)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>案件処理能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"legal_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=600*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("法務施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function acceptCase(){
+ const l=data.legal;
+ if(capacity()<=cases().filter(c=>!c.resolved).length){notify("稼働中の法務施設の処理能力が不足しています。");return;}
+ const types=["契約トラブル","土地境界相談","事業取引相談","住民間の紛争","権利保護相談"];
+ const difficulty=1+Math.floor(Math.random()*5);
+ const fee=150+difficulty*100;
+ cases().push({id:"case_"+Date.now()+"_"+Math.floor(Math.random()*999),name:types[Math.floor(Math.random()*types.length)],difficulty,fee,resolved:false,mediated:false});
+ l.pendingFees+=fee;save();render();notify("新しい法律相談を受け付けました。報酬予定："+fee+"G。");
+}
+function resolveCase(){
+ const l=data.legal,c=cases().find(v=>!v.resolved);
+ if(!c){notify("未解決の案件がありません。");return;}
+ const required=Math.max(1,c.difficulty*12-l.trust*.08);
+ const power=active("court").reduce((s,f)=>s+f.level*8,0)+active("office").reduce((s,f)=>s+f.level*6,0)+active("rights").reduce((s,f)=>s+f.level*4,0);
+ if(power<required){notify("解決能力が不足しています。裁判所や法律事務所を稼働・強化してください。");return;}
+ c.resolved=true;l.totalResolved++;l.trust=Math.min(100,l.trust+2);
+ l.totalIncome+=c.fee;data.money+=c.fee;
+ save();render();notify(c.name+"を解決しました。報酬："+c.fee+"G。");
+}
+function mediateCase(){
+ const l=data.legal,c=cases().find(v=>!v.resolved&&!v.mediated);
+ if(!c){notify("調停可能な案件がありません。");return;}
+ if(active("mediation").length===0){notify("調停センターを稼働してください。");return;}
+ const cost=100+c.difficulty*30;
+ if(data.money<cost){notify("調停費用が足りません。");return;}
+ data.money-=cost;c.mediated=true;c.difficulty=Math.max(1,c.difficulty-2);
+ l.totalMediated++;l.trust=Math.min(100,l.trust+3);
+ save();render();notify("調停が成立。案件難易度が下がりました。");
+}
+function reviewContract(){
+ const l=data.legal;
+ if(active("notary").length===0){notify("公証・契約センターを稼働してください。");return;}
+ const fee=120+active("notary").reduce((s,f)=>s+f.level*30,0);
+ data.money+=fee;l.totalIncome+=fee;l.contractReviews++;
+ l.trust=Math.min(100,l.trust+1);
+ save();render();notify("契約書を審査しました。報酬："+fee+"G。");
+}
+function collectFees(){
+ const l=data.legal;
+ if(l.pendingFees<=0){notify("回収できる未精算報酬はありません。");return;}
+ const amount=l.pendingFees;l.pendingFees=0;
+ data.money+=amount;l.totalIncome+=amount;
+ save();render();notify("未精算報酬"+amount+"Gを回収しました。");
+}
+function advanceDay(){
+ data.day++;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=15;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.5);
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ save();render();notify("1日経過。法務施設の維持費："+upkeep+"G。");
+}
+function showReport(){
+ const l=data.legal;
+ notify("【法務都市レポート】\n"+
+ "法務施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "処理能力："+capacity()+"件\n未解決案件："+cases().filter(c=>!c.resolved).length+"件\n"+
+ "解決案件："+l.totalResolved+"件\n調停成立："+l.totalMediated+"件\n"+
+ "契約審査："+l.contractReviews+"件\n信頼度："+Math.floor(l.trust)+"/100\n"+
+ "累計収益："+Math.floor(l.totalIncome)+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
