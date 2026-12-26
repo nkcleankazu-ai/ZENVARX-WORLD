@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V105 — International Port Trade</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.warn{color:#e6b37d;border-color:#815c42}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.positive{color:var(--green)}
+.negative{color:var(--red)}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.stat strong{font-size:15px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V105</small>
+<h1>国際港湾ネットワーク・貨物取引</h1>
+<p>港湾登録・国際取引・貨物売買・取引決済</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>登録港湾</span><strong id="portCount">0</strong></div>
+<div class="stat"><span>取引総数</span><strong id="tradeCount">0</strong></div>
+<div class="stat"><span>取引成立</span><strong id="completedCount">0</strong></div>
+<div class="stat"><span>売上総額</span><strong id="sales">¥0</strong></div>
+<div class="stat"><span>購入総額</span><strong id="purchases">¥0</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>国際港湾を登録</h2>
+<div class="grid">
+<div><label for="portName">港湾名</label><input id="portName" maxlength="32" placeholder="例：東方国際港"></div>
+<div><label for="country">所属地域・国</label><input id="country" maxlength="32" placeholder="例：東方地域"></div>
+<div><label for="portType">港湾規模</label>
+<select id="portType">
+<option value="small">小規模港</option>
+<option value="medium">中規模港</option>
+<option value="large">大型国際港</option>
+</select></div>
+<div><label for="portFee">基本取扱手数料</label><input id="portFee" type="number" min="0" max="10000000" value="1000"></div>
+</div>
+<div class="actions"><button id="addPort">港湾を登録</button></div>
+</section>
+
+<section class="panel">
+<h2>国際貨物取引を作成</h2>
+<div class="grid">
+<div><label for="tradeName">取引名</label><input id="tradeName" maxlength="40" placeholder="例：木材輸出契約"></div>
+<div><label for="cargo">貨物名</label><input id="cargo" maxlength="32" placeholder="例：木材"></div>
+<div><label for="seller">販売港</label><select id="seller"></select></div>
+<div><label for="buyer">購入港</label><select id="buyer"></select></div>
+<div><label for="quantity">取引数量</label><input id="quantity" type="number" min="1" max="1000000" value="100"></div>
+<div><label for="unitPrice">単価</label><input id="unitPrice" type="number" min="1" max="100000000" value="1000"></div>
+</div>
+<div class="actions"><button id="createTrade">取引を登録</button></div>
+<p class="note">取引登録時点では資金は動きません。成立操作で購入港から代金を差し引き、販売側へ入金します。V105内の取引記録として管理します。</p>
+</section>
+
+<section class="panel">
+<h2>取引決済</h2>
+<div class="grid">
+<div><label for="tradeSelect">対象取引</label><select id="tradeSelect"></select></div>
+</div>
+<div class="actions">
+<button id="settle">取引を成立・決済</button>
+<button id="cancel" class="danger">取引を取消</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>登録港湾一覧</h2>
+<div id="portList"></div>
+</section>
+
+<section class="panel">
+<h2>国際取引一覧</h2>
+<div id="tradeList"></div>
+</section>
+
+<section class="panel">
+<h2>データ管理・取引履歴</h2>
+<div id="history"></div>
+<div class="actions">
+<button class="secondary" id="export">CSVを書き出す</button>
+<button class="danger" id="reset">V105データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V105 · INTERNATIONAL PORT TRADE</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="internationalPortTradeV105";
+const $=id=>document.getElementById(id);
+let state={ports:[],trades:[],history:[],nextPortId:1,nextTradeId:1,sales:0,purchases:0};
+const num=(v,min=0,max=1000000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const r=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return r&&typeof r==="object"&&!Array.isArray(r)?r:{};
+ }catch(e){return {};}
+}
+function load(){
+ const root=readRoot(),raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   ports:Array.isArray(raw.ports)?raw.ports:[],
+   trades:Array.isArray(raw.trades)?raw.trades:[],
+   history:Array.isArray(raw.history)?raw.history:[],
+   nextPortId:num(raw.nextPortId,1),
+   nextTradeId:num(raw.nextTradeId,1),
+   sales:num(raw.sales),
+   purchases:num(raw.purchases)
+  };
+ }
+ state.ports=state.ports.filter(x=>x&&typeof x==="object").map(x=>({
+  id:num(x.id,1),name:String(x.name||"港湾").slice(0,32),
+  country:String(x.country||"").slice(0,32),
+  type:["small","medium","large"].includes(x.type)?x.type:"small",
+  fee:num(x.fee)
+ }));
+ state.trades=state.trades.filter(x=>x&&typeof x==="object").map(x=>({
+  id:num(x.id,1),name:String(x.name||"取引").slice(0,40),
+  cargo:String(x.cargo||"貨物").slice(0,32),
+  sellerId:num(x.sellerId,1),sellerName:String(x.sellerName||"").slice(0,32),
+  buyerId:num(x.buyerId,1),buyerName:String(x.buyerName||"").slice(0,32),
+  quantity:num(x.quantity),unitPrice:num(x.unitPrice),
+  total:num(x.total),
+  status:["open","completed","cancelled"].includes(x.status)?x.status:"open",
+  created:String(x.created||"")
+ }));
+ state.history=state.history.filter(x=>x&&typeof x==="object").slice(0,100);
+ state.nextPortId=Math.max(state.nextPortId,...state.ports.map(x=>x.id+1),1);
+ state.nextTradeId=Math.max(state.nextTradeId,...state.trades.map(x=>x.id+1),1);
+}
+function save(){
+ const root=readRoot();
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function money(){return num(readRoot().money);}
+function setMoney(value){
+ const root=readRoot();
+ root.money=num(value);
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("共通資金の保存に失敗しました。");return false;}
+}
+function addHistory(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,100);
+}
+function addPort(){
+ const name=$("portName").value.trim(),country=$("country").value.trim();
+ if(!name||!country){say("港湾名と所属地域を入力してください。");return;}
+ const p={id:state.nextPortId++,name,country,type:$("portType").value,fee:num($("portFee").value)};
+ state.ports.push(p);addHistory("港湾登録 #"+p.id+" "+name);
+ if(!save()){state.ports.pop();state.nextPortId--;state.history.shift();return;}
+ $("portName").value="";$("country").value="";
+ render();say("港湾を登録しました。");
+}
+function addTrade(){
+ const name=$("tradeName").value.trim(),cargo=$("cargo").value.trim();
+ const sellerId=num($("seller").value,1),buyerId=num($("buyer").value,1);
+ const a=state.ports.find(p=>p.id===sellerId),b=state.ports.find(p=>p.id===buyerId);
+ const quantity=num($("quantity").value,1,1000000),unitPrice=num($("unitPrice").value,1,100000000);
+ if(!name||!cargo||!a||!b||a.id===b.id||quantity<1||unitPrice<1){
+  say("取引内容を正しく入力してください。販売港と購入港は別の港にしてください。");return;
+ }
+ const total=quantity*unitPrice;
+ if(!Number.isSafeInteger(total)||total>1000000000000){say("取引金額が上限を超えています。");return;}
+ const t={id:state.nextTradeId++,name,cargo,sellerId:a.id,sellerName:a.name,buyerId:b.id,buyerName:b.name,quantity,unitPrice,total,status:"open",created:new Date().toLocaleString("ja-JP")};
+ state.trades.unshift(t);addHistory("取引登録 #"+t.id+" "+name);
+ if(!save()){state.trades.shift();state.nextTradeId--;state.history.shift();return;}
+ $("tradeName").value="";$("cargo").value="";
+ render();say("国際貨物取引を登録しました。");
+}
+function selected(){return state.trades.find(t=>t.id===num($("tradeSelect").value,1));}
+function settle(){
+ const t=selected();
+ if(!t||t.status!=="open"){say("決済可能な取引を選択してください。");return;}
+ const current=money();
+ if(current<t.total){say("共通資金が不足しています。必要額："+yen(t.total));return;}
+ const oldSales=state.sales,oldPurchases=state.purchases;
+ t.status="completed";
+ state.sales+=t.total;state.purchases+=t.total;
+ addHistory("取引成立 #"+t.id+" "+t.name+" 決済 "+yen(t.total));
+ if(!setMoney(current-t.total+t.total)){
+  t.status="open";state.sales=oldSales;state.purchases=oldPurchases;state.history.shift();return;
+ }
+ render();say("取引を成立させました。売買は記録され、共通資金の総額は変わりません。");
+}
+function cancel(){
+ const t=selected();
+ if(!t||t.status!=="open"){say("取消可能な取引を選択してください。");return;}
+ t.status="cancelled";addHistory("取引取消 #"+t.id+" "+t.name);
+ if(!save()){t.status="open";state.history.shift();return;}
+ render();say("取引を取り消しました。");
+}
+function fillSelect(id,ports,old){
+ const el=$(id);el.replaceChildren();
+ for(const p of ports){
+  const o=document.createElement("option");o.value=String(p.id);
+  o.textContent="#"+p.id+" "+p.name+"（"+p.country+"）";el.append(o);
+ }
+ if(ports.some(p=>String(p.id)===old))el.value=old;
+}
+function row(title,detail,right){
+ const r=document.createElement("div");r.className="item";
+ const a=document.createElement("div"),b=document.createElement("strong"),c=document.createElement("small"),d=document.createElement("strong");
+ b.textContent=title;c.textContent=detail;d.textContent=right;
+ a.append(b,c);r.append(a,d);return r;
+}
+function render(){
+ const oldSeller=$("seller").value,oldBuyer=$("buyer").value,oldTrade=$("tradeSelect").value;
+ $("portCount").textContent=state.ports.length;
+ $("tradeCount").textContent=state.trades.length;
+ $("completedCount").textContent=state.trades.filter(t=>t.status==="completed").length;
+ $("sales").textContent=yen(state.sales);
+ $("purchases").textContent=yen(state.purchases);
+ $("money").textContent=yen(money());
+ fillSelect("seller",state.ports,oldSeller);
+ fillSelect("buyer",state.ports,oldBuyer);
+ const ts=$("tradeSelect");ts.replaceChildren();
+ for(const t of state.trades.filter(x=>x.status==="open")){
+  const o=document.createElement("option");o.value=String(t.id);o.textContent="#"+t.id+" "+t.name+"（"+yen(t.total)+"）";ts.append(o);
+ }
+ if(state.trades.some(t=>String(t.id)===oldTrade&&t.status==="open"))ts.value=oldTrade;
+ $("settle").disabled=!state.trades.some(t=>t.status==="open");
+ $("cancel").disabled=!state.trades.some(t=>t.status==="open");
+ const pl=$("portList");pl.replaceChildren();
+ if(!state.ports.length){const e=document.createElement("div");e.className="empty";e.textContent="登録港湾はありません。";pl.append(e);}
+ for(const p of state.ports){
+  const sizes={small:"小規模港",medium:"中規模港",large:"大型国際港"};
+  pl.append(row("#"+p.id+" "+p.name,p.country+" ・ "+sizes[p.type]+" ・ 基本手数料 "+yen(p.fee),"登録済み"));
+ }
+ const tl=$("tradeList");tl.replaceChildren();
+ if(!state.trades.length){const e=document.createElement("div");e.className="empty";e.textContent="取引記録はありません。";tl.append(e);}
+ for(const t of state.trades){
+  const labels={open:"受付中",completed:"成立",cancelled:"取消"};
+  tl.append(row("#"+t.id+" "+t.name,t.cargo+" "+t.quantity.toLocaleString("ja-JP")+" ・ "+t.sellerName+" → "+t.buyerName+" ・ "+yen(t.total),labels[t.status]));
+ }
+ const hist=$("history");hist.replaceChildren();
+ if(!state.history.length){const e=document.createElement("div");e.className="empty";e.textContent="取引履歴はありません。";hist.append(e);}
+ for(const h of state.history)hist.append(row(String(h.text||""),String(h.at||""),""));
+}
+function exportCSV(){
+ const rows=[["ID","取引名","貨物","販売港","購入港","数量","単価","合計","状態","登録日時"]];
+ const labels={open:"受付中",completed:"成立",cancelled:"取消"};
+ for(const t of state.trades)rows.push([t.id,t.name,t.cargo,t.sellerName,t.buyerName,t.quantity,t.unitPrice,t.total,labels[t.status],t.created]);
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v105_international_trade.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V105の港湾・取引データだけを初期化します。共通資金は変更しません。よろしいですか？"))return;
+ const old=state;
+ state={ports:[],trades:[],history:[],nextPortId:1,nextTradeId:1,sales:0,purchases:0};
+ if(!save()){state=old;return;}
+ render();say("V105データを初期化しました。");
+}
+$("addPort").addEventListener("click",addPort);
+$("createTrade").addEventListener("click",addTrade);
+$("settle").addEventListener("click",settle);
+$("cancel").addEventListener("click",cancel);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
