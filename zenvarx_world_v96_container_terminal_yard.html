@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V96 — Container Terminal Yard</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#ef8585}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:20px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:11px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.item{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;color:var(--green);border:1px solid #426d5a;border-radius:20px;padding:4px 8px;white-space:nowrap;height:max-content}
+.meter{height:9px;background:#0d1522;border-radius:10px;overflow:hidden;margin-top:8px}
+.meter div{height:100%;background:linear-gradient(90deg,#72c99a,#d9b56c);width:0}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+#message{min-height:20px;color:var(--green);font-size:13px}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:17px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V96</small>
+<h1>コンテナターミナル・ヤード管理</h1>
+<p>港湾コンテナ保管・搬入・搬出・ヤード拡張システム</p>
+</header>
+
+<main>
+<section class="stats">
+<div class="stat"><span>ヤード収容数</span><strong id="capacity">100</strong></div>
+<div class="stat"><span>保管コンテナ</span><strong id="used">0</strong></div>
+<div class="stat"><span>空きスロット</span><strong id="free">100</strong></div>
+</section>
+
+<section class="panel">
+<h2>ヤード稼働状況</h2>
+<div class="meter"><div id="usageBar"></div></div>
+<p class="note" id="usageText">使用率 0%</p>
+<div class="stats">
+<div class="stat"><span>ターミナルレベル</span><strong id="level">1</strong></div>
+<div class="stat"><span>搬入総数</span><strong id="totalIn">0</strong></div>
+<div class="stat"><span>搬出総数</span><strong id="totalOut">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>コンテナ搬入</h2>
+<div class="grid">
+<div><label for="inResource">搬入する資源</label><select id="inResource"></select></div>
+<div><label for="inAmount">搬入数量</label><input id="inAmount" type="number" min="1" max="100" value="1"></div>
+</div>
+<div class="actions"><button id="loadBtn">ヤードへ搬入</button></div>
+<p class="note">V92の倉庫在庫を優先して使用します。V92がない場合は共通インベントリから搬入します。</p>
+</section>
+
+<section class="panel">
+<h2>コンテナ搬出</h2>
+<div class="grid">
+<div><label for="outResource">搬出する資源</label><select id="outResource"></select></div>
+<div><label for="outAmount">搬出数量</label><input id="outAmount" type="number" min="1" max="100" value="1"></div>
+</div>
+<div class="actions"><button id="unloadBtn">ヤードから搬出</button></div>
+<p class="note">搬出した資源はV92倉庫、または共通インベントリへ戻します。</p>
+</section>
+
+<section class="panel">
+<h2>ヤード在庫一覧</h2>
+<div id="stockList"></div>
+</section>
+
+<section class="panel">
+<h2>ターミナル設備拡張</h2>
+<p class="note">設備を拡張するとコンテナ収容数が増加します。拡張費用は共通資金から支払います。</p>
+<div class="stats">
+<div class="stat"><span>次回拡張費用</span><strong id="upgradeCost">¥50,000</strong></div>
+<div class="stat"><span>拡張後収容数</span><strong id="nextCapacity">200</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</div>
+<div class="actions"><button id="upgradeBtn">ターミナルを拡張</button></div>
+</section>
+
+<section class="panel">
+<h2>運営履歴</h2>
+<div id="history"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">表示を更新</button><button class="danger" id="resetBtn">V96データを初期化</button></div>
+<p id="message"></p>
+</section>
+
+<footer>ZENVARX WORLD V96 · CONTAINER TERMINAL YARD MANAGEMENT</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const MODULE_KEY="containerTerminalYardV96";
+const RESOURCES=["wood","stone","fish","food","iron","coal","oil","grain"];
+const NAMES={wood:"木材",stone:"石材",fish:"魚",food:"食料",iron:"鉄",coal:"石炭",oil:"石油",grain:"穀物"};
+const $=id=>document.getElementById(id);
+const number=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const moneyText=v=>"¥"+number(v).toLocaleString("ja-JP");
+let root={};
+let state={level:1,stock:{},totalIn:0,totalOut:0,history:[],nextCost:50000};
+
+function load(){
+ try{
+  const parsed=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  root=parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{};
+ }catch(e){root={};}
+ const raw=root[MODULE_KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   level:number(raw.level,1,20),
+   stock:raw.stock&&typeof raw.stock==="object"&&!Array.isArray(raw.stock)?raw.stock:{},
+   totalIn:number(raw.totalIn),
+   totalOut:number(raw.totalOut),
+   history:Array.isArray(raw.history)?raw.history.slice(-30):[],
+   nextCost:number(raw.nextCost,50000,1000000000)
+  };
+ }
+ for(const r of RESOURCES)state.stock[r]=number(state.stock[r],0,100000);
+}
+function save(){
+ root[MODULE_KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){message("保存できません。端末の空き容量を確認してください。");}
+}
+function inventory(){
+ if(!root.inventory||typeof root.inventory!=="object"||Array.isArray(root.inventory))root.inventory={};
+ return root.inventory;
+}
+function warehouse(){
+ const mod=root.portLogisticsWarehouseV92;
+ if(!mod||typeof mod!=="object"||!mod.stock||typeof mod.stock!=="object")return null;
+ return mod.stock;
+}
+function getMoney(){return number(root.money);}
+function setMoney(v){root.money=number(v);}
+
+function capacity(){return state.level*100;}
+function used(){return RESOURCES.reduce((s,r)=>s+state.stock[r],0);}
+function free(){return Math.max(0,capacity()-used());}
+function addHistory(text){
+ const now=new Date().toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+ state.history.unshift({text,at:now});
+ state.history=state.history.slice(0,30);
+}
+function message(text){$("message").textContent=text;}
+function options(){
+ for(const id of ["inResource","outResource"]){
+  const select=$(id);
+  select.replaceChildren();
+  for(const r of RESOURCES){
+   const option=document.createElement("option");
+   option.value=r;
+   option.textContent=NAMES[r];
+   select.append(option);
+  }
+ }
+}
+function render(){
+ const total=used(),cap=capacity(),pct=cap?Math.round(total/cap*100):0;
+ $("capacity").textContent=cap;
+ $("used").textContent=total;
+ $("free").textContent=free();
+ $("level").textContent=state.level;
+ $("totalIn").textContent=state.totalIn;
+ $("totalOut").textContent=state.totalOut;
+ $("usageBar").style.width=Math.min(100,pct)+"%";
+ $("usageText").textContent="使用率 "+pct+"%";
+ $("upgradeCost").textContent=moneyText(state.nextCost);
+ $("nextCapacity").textContent=cap+100;
+ $("money").textContent=moneyText(getMoney());
+ $("upgradeBtn").disabled=getMoney()<state.nextCost||state.level>=20;
+ $("loadBtn").disabled=free()<=0;
+ $("stockList").replaceChildren();
+ let hasStock=false;
+ for(const r of RESOURCES){
+  if(state.stock[r]<=0)continue;
+  hasStock=true;
+  const row=document.createElement("div");
+  row.className="item";
+  const name=document.createElement("div");
+  name.textContent=NAMES[r];
+  const value=document.createElement("span");
+  value.className="pill";
+  value.textContent=state.stock[r]+" 個";
+  row.append(name,value);
+  $("stockList").append(row);
+ }
+ if(!hasStock){
+  const empty=document.createElement("div");
+  empty.className="empty";
+  empty.textContent="ヤードにコンテナはありません。";
+  $("stockList").append(empty);
+ }
+ $("outResource").value=RESOURCES.find(r=>state.stock[r]>0)||RESOURCES[0];
+ $("history").replaceChildren();
+ if(!state.history.length){
+  const empty=document.createElement("div");
+  empty.className="empty";
+  empty.textContent="運営履歴はまだありません。";
+  $("history").append(empty);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");
+   row.className="item";
+   const detail=document.createElement("div");
+   detail.textContent=String(h.text||"");
+   const time=document.createElement("small");
+   time.textContent=String(h.at||"");
+   row.append(detail,time);
+   $("history").append(row);
+  }
+ }
+}
+function transferIn(){
+ const r=$("inResource").value;
+ const amount=number($("inAmount").value,1,100);
+ if(!RESOURCES.includes(r)||amount<1){message("数量を確認してください。");return;}
+ if(amount>free()){message("ヤードの空きスロットが不足しています。");return;}
+ const wh=warehouse();
+ const source=wh||inventory();
+ const available=number(source[r]);
+ if(available<amount){message("搬入元の在庫が不足しています。");return;}
+ source[r]=available-amount;
+ state.stock[r]=number(state.stock[r])+amount;
+ state.totalIn+=amount;
+ addHistory(NAMES[r]+"を"+amount+"個搬入");
+ save();
+ render();
+ message("搬入が完了しました。");
+}
+function transferOut(){
+ const r=$("outResource").value;
+ const amount=number($("outAmount").value,1,100);
+ if(!RESOURCES.includes(r)||amount<1){message("数量を確認してください。");return;}
+ if(state.stock[r]<amount){message("ヤードの在庫が不足しています。");return;}
+ const wh=warehouse();
+ const destination=wh||inventory();
+ state.stock[r]-=amount;
+ destination[r]=number(destination[r])+amount;
+ state.totalOut+=amount;
+ addHistory(NAMES[r]+"を"+amount+"個搬出");
+ save();
+ render();
+ message("搬出が完了しました。");
+}
+function upgrade(){
+ if(state.level>=20){message("最大レベルに到達しています。");return;}
+ if(getMoney()<state.nextCost){message("共通資金が不足しています。");return;}
+ const cost=state.nextCost;
+ setMoney(getMoney()-cost);
+ state.level++;
+ state.nextCost=Math.floor(cost*1.65);
+ addHistory("ターミナルをレベル"+state.level+"へ拡張");
+ save();
+ render();
+ message("ターミナルを拡張しました。");
+}
+function reset(){
+ if(!confirm("V96のヤードデータだけを初期化します。よろしいですか？"))return;
+ state={level:1,stock:{},totalIn:0,totalOut:0,history:[],nextCost:50000};
+ for(const r of RESOURCES)state.stock[r]=0;
+ save();
+ render();
+ message("V96のデータを初期化しました。共通資金や他バージョンのデータは変更していません。");
+}
+$("loadBtn").addEventListener("click",transferIn);
+$("unloadBtn").addEventListener("click",transferOut);
+$("upgradeBtn").addEventListener("click",upgrade);
+$("resetBtn").addEventListener("click",reset);
+$("refreshBtn").addEventListener("click",()=>{load();render();message("データを再読み込みしました。");});
+options();
+load();
+render();
+})();
+</script>
+</body>
+</html>
