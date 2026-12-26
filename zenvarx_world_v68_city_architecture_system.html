@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V68 — Architecture System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V68</b><span>ARCHITECTURE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>建築都市マップ</h3>
+<div id="map"></div>
+<p class="muted">建築設計・景観設計・都市デザインを管理し、建物の品質と街の魅力を高めよう。</p>
+</div>
+<div class="panel">
+<h3>建築施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>建築都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>建築品質</small><strong id="quality">0</strong></div>
+<div class="stat"><small>設計案件</small><strong id="projects">0件</strong></div>
+<div class="stat"><small>景観評価</small><strong id="landscape">0</strong></div>
+<div class="stat"><small>累計収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">施設を稼働</button>
+<button class="wide" onclick="closeSelected()">施設を停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>建築設計管理</h3>
+<div class="buttons">
+<button onclick="acceptDesign()">設計案件を受注</button>
+<button onclick="developDesign()">設計を進める</button>
+<button onclick="completeDesign()">設計を納品</button>
+<button onclick="improveLandscape()">景観を改善</button>
+<button class="wide" onclick="showReport()">建築都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">建築都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ office:{name:"建築設計事務所",icon:"📐",cost:1800,design:10},
+ studio:{name:"建築デザイン研究所",icon:"🏛️",cost:2200,design:0},
+ landscape:{name:"景観設計事務所",icon:"🌳",cost:1500,design:5},
+ model:{name:"建築模型工房",icon:"🏠",cost:1200,design:4},
+ material:{name:"建材ショールーム",icon:"🧱",cost:1400,design:0},
+ inspection:{name:"建築検査センター",icon:"🔍",cost:1900,design:0}
+};
+let data={money:5000,day:1,architecture:{}};
+let selected=null,mode="select",message="建築都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.architecture&&typeof data.architecture==="object"?data.architecture:{};
+ data.architecture={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  projects:Array.isArray(o.projects)?o.projects.filter(p=>p&&typeof p==="object").map(p=>({...p,required:Math.max(1,n(p.required)||1),progress:Math.max(0,n(p.progress)),reward:Math.max(0,n(p.reward)),status:["active","done"].includes(p.status)?p.status:"active"})):[],
+  designPoints:Math.max(0,n(o.designPoints)),
+  quality:Math.max(0,Math.min(100,n(o.quality??50))),
+  landscape:Math.max(0,Math.min(100,n(o.landscape??30))),
+  totalCompleted:Math.max(0,n(o.totalCompleted)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.architecture.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&(!type||f.type===type));
+}
+function calculate(){
+ const a=data.architecture;
+ let points=active("office").reduce((s,f)=>s+TYPES.office.design*f.level,0);
+ points+=active("landscape").reduce((s,f)=>s+TYPES.landscape.design*f.level,0);
+ points+=active("model").reduce((s,f)=>s+TYPES.model.design*f.level,0);
+ points+=Math.min(30,a.designPoints);
+ const inspection=active("inspection").reduce((s,f)=>s+f.level,0);
+ const quality=Math.min(100,Math.floor(a.quality+points*.2+inspection*2));
+ const landscape=Math.min(100,Math.floor(a.landscape+active("landscape").reduce((s,f)=>s+f.level,0)*2));
+ return {points,quality,landscape};
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const c=calculate(),a=data.architecture;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("quality").textContent=c.quality;
+ $("projects").textContent=a.projects.filter(p=>p.status==="active").length+"件";
+ $("landscape").textContent=c.landscape;
+ $("income").textContent=a.totalIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>能力："+TYPES[f.type].design*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"architecture_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();
+ notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=500*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function acceptDesign(){
+ const a=data.architecture;
+ if(!active("office").length){notify("稼働中の建築設計事務所が必要です。");return;}
+ if(a.projects.filter(p=>p.status==="active").length>=5){notify("同時受注は5件までです。");return;}
+ const level=1+Math.floor(a.designPoints/5);
+ const required=20+level*10;
+ const reward=required*15+level*100;
+ a.projects.push({id:"design_"+Date.now(),name:["住宅設計","商業施設設計","公園景観設計","公共施設設計"][Math.floor(Math.random()*4)],required,progress:0,reward,status:"active"});
+ save();render();notify("設計案件を受注しました。必要設計ポイント："+required+"。報酬："+reward+"G。");
+}
+function developDesign(){
+ const a=data.architecture;
+ const project=a.projects.find(p=>p.status==="active");
+ if(!project){notify("進行中の設計案件がありません。");return;}
+ const points=calculate().points;
+ if(points<=0){notify("稼働中の設計施設が必要です。");return;}
+ const amount=Math.min(points,project.required-project.progress);
+ project.progress+=amount;
+ save();render();notify("設計を"+amount+"ポイント進めました。進捗："+project.progress+"/"+project.required+"。");
+}
+function completeDesign(){
+ const a=data.architecture;
+ const project=a.projects.find(p=>p.status==="active"&&p.progress>=p.required);
+ if(!project){notify("納品できる設計案件がありません。");return;}
+ project.status="done";data.money+=project.reward;
+ a.totalIncome+=project.reward;a.totalCompleted++;
+ a.quality=Math.min(100,a.quality+3);
+ save();render();notify(project.name+"を納品しました。報酬："+project.reward+"G。");
+}
+function improveLandscape(){
+ const a=data.architecture,cost=300;
+ if(data.money<cost){notify("景観改善費用が足りません。");return;}
+ if(a.landscape>=100){notify("景観評価は最高です。");return;}
+ data.money-=cost;a.landscape=Math.min(100,a.landscape+5);
+ save();render();notify("都市の景観を改善しました。");
+}
+function advanceDay(){
+ data.day++;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=20;f.condition=Math.max(0,f.condition-2);}
+  else f.condition=Math.max(0,f.condition-1);
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ data.architecture.lastIncome=0;
+ save();render();notify("1日経過。建築施設の維持費："+upkeep+"G。");
+}
+function showReport(){
+ const a=data.architecture,c=calculate();
+ notify("【建築都市レポート】\n"+
+ "建築施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "設計能力："+c.points+"\n建築品質："+c.quality+"\n景観評価："+c.landscape+
+ "\n進行中案件："+a.projects.filter(p=>p.status==="active").length+"件\n"+
+ "完成案件："+a.totalCompleted+"件\n累計収益："+a.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
