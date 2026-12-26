@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V71 — City Insurance System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V71</b><span>CITY INSURANCE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>保険都市マップ</h3>
+<div id="map"></div>
+<p class="muted">保険会社・損害調査所・災害補償センターを建設し、都市の住民や事業を守ろう。</p>
+</div>
+<div class="panel">
+<h3>保険施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>保険都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>契約者</small><strong id="clients">0人</strong></div>
+<div class="stat"><small>保険基金</small><strong id="fund">0G</strong></div>
+<div class="stat"><small>補償準備金</small><strong id="reserve">0G</strong></div>
+<div class="stat"><small>累計収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button onclick="upgradeSelected()" id="upgradeBtn">施設を強化</button>
+<button onclick="repairSelected()" id="repairBtn">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>保険事業管理</h3>
+<div class="buttons">
+<button onclick="sellPolicy()">保険契約を販売</button>
+<button onclick="collectPremium()">保険料を回収</button>
+<button onclick="processClaim()">保険金を支払う</button>
+<button onclick="buildReserve()">準備金を積み立て</button>
+<button onclick="investigateRisk()">リスク調査</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">保険都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">保険都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ company:{name:"保険会社",icon:"🛡️",cost:2200,capacity:20},
+ survey:{name:"損害調査所",icon:"🔎",cost:1500,capacity:10},
+ disaster:{name:"災害補償センター",icon:"🏥",cost:2500,capacity:15},
+ life:{name:"生命保険センター",icon:"💗",cost:2000,capacity:12},
+ business:{name:"事業保険センター",icon:"🏢",cost:2400,capacity:15},
+ support:{name:"契約者サポート所",icon:"🤝",cost:1300,capacity:10}
+};
+let data={money:5000,day:1,insurance:{}};
+let selected=null,mode="select",message="保険都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.insurance&&typeof data.insurance==="object"?data.insurance:{};
+ data.insurance={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  policies:Array.isArray(o.policies)?o.policies.filter(p=>p&&Number(p.premium)>0).map(p=>({...p,premium:Math.max(0,n(p.premium)),coverage:Math.max(0,n(p.coverage)),active:p.active!==false})):[],
+  clients:Math.max(0,n(o.clients)),
+  fund:Math.max(0,n(o.fund)),
+  reserve:Math.max(0,n(o.reserve)),
+  totalIncome:n(o.totalIncome),
+  totalClaims:Math.max(0,n(o.totalClaims)),
+  totalPaid:Math.max(0,n(o.totalPaid)),
+  riskLevel:Math.max(0,Math.min(100,n(o.riskLevel??35))),
+  research:Math.max(0,n(o.research)),
+  lastPremiumDay:Math.max(0,n(o.lastPremiumDay)),
+  lastClaimDay:Math.max(0,n(o.lastClaimDay)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.insurance.facilities;}
+function policies(){return data.insurance.policies;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.realEstate&&data.realEstate.properties,data.investment&&data.investment.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function capacity(){
+ return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const i=data.insurance;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("clients").textContent=i.clients+"人";
+ $("fund").textContent=Math.floor(i.fund)+"G";
+ $("reserve").textContent=Math.floor(i.reserve)+"G";
+ $("income").textContent=Math.floor(i.totalIncome)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>契約処理能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"insurance_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=600*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("保険施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function sellPolicy(){
+ const i=data.insurance,cap=capacity();
+ if(cap<=i.clients){notify("保険施設の契約処理能力が不足しています。");return;}
+ const price=100+Math.floor(i.research*5);
+ const coverage=500+Math.floor(i.research*20);
+ const count=Math.min(5,cap-i.clients);
+ const premium=count*price;
+ i.policies.push({id:"policy_"+Date.now(),premium:price,coverage,clients:count,active:true});
+ i.clients+=count;i.fund+=premium;
+ notify(count+"人分の保険契約を獲得。保険料前受："+premium+"G。");
+ save();render();
+}
+function collectPremium(){
+ const i=data.insurance;
+ if(i.lastPremiumDay===data.day){notify("本日の保険料は回収済みです。");return;}
+ const amount=policies().filter(p=>p.active).reduce((s,p)=>s+p.premium*p.clients,0);
+ if(amount<=0){notify("回収できる保険料がありません。");return;}
+ i.fund+=amount;i.totalIncome+=amount;i.lastPremiumDay=data.day;
+ save();render();notify("保険料"+amount+"Gを回収しました。");
+}
+function processClaim(){
+ const i=data.insurance;
+ if(i.lastClaimDay===data.day){notify("本日の保険金支払いは処理済みです。");return;}
+ const eligible=policies().filter(p=>p.active);
+ if(!eligible.length){notify("有効な保険契約がありません。");return;}
+ const policy=eligible[Math.floor(Math.random()*eligible.length)];
+ const payout=Math.min(policy.coverage,Math.floor(policy.coverage*(.25+Math.random()*.5)));
+ if(i.fund<payout||i.reserve<payout){notify("保険基金または補償準備金が不足しています。");return;}
+ i.fund-=payout;i.reserve-=payout;i.totalPaid+=payout;i.totalClaims++;
+ i.lastClaimDay=data.day;
+ save();render();notify("保険金"+payout+"Gを支払いました。");
+}
+function buildReserve(){
+ const i=data.insurance,cost=300;
+ if(data.money<cost){notify("積立資金が足りません。");return;}
+ data.money-=cost;i.reserve+=cost;i.fund+=cost;
+ save();render();notify("補償準備金に300Gを積み立てました。");
+}
+function investigateRisk(){
+ const i=data.insurance,cost=400;
+ if(data.money<cost){notify("調査費用が足りません。");return;}
+ data.money-=cost;i.research++;
+ i.riskLevel=Math.max(0,i.riskLevel-3);
+ save();render();notify("リスク調査完了。リスク指数が低下しました。");
+}
+function advanceDay(){
+ const i=data.insurance;data.day++;
+ let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=15;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.5);
+ });
+ const riskCost=Math.floor(i.clients*i.riskLevel*.02);
+ data.money=Math.max(0,data.money-upkeep-riskCost);
+ i.fund=Math.max(0,i.fund-riskCost);
+ i.riskLevel=Math.min(100,i.riskLevel+.5);
+ save();render();notify("1日経過。施設維持費："+upkeep+"G、リスク対応費："+riskCost+"G。");
+}
+function showReport(){
+ const i=data.insurance;
+ notify("【保険都市レポート】\n"+
+ "保険施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "契約者："+i.clients+"人\n契約処理能力："+capacity()+"人\n"+
+ "保険基金："+Math.floor(i.fund)+"G\n補償準備金："+Math.floor(i.reserve)+"G\n"+
+ "累計保険料収益："+Math.floor(i.totalIncome)+"G\n累計保険金支払："+Math.floor(i.totalPaid)+"G\n"+
+ "保険金支払件数："+i.totalClaims+"件\nリスク指数："+Math.floor(i.riskLevel));
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
