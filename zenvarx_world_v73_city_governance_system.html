@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V73 — City Governance</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+select{width:100%;background:#102033;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;margin:5px 0}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V73</b><span>CITY GOVERNANCE</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>自治都市マップ</h3>
+<div id="map"></div>
+<p class="muted">市役所・議会・行政窓口・公共サービス施設を整備し、住民の声を反映した都市運営を行おう。</p>
+</div>
+<div class="panel">
+<h3>行政施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>自治都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>住民満足度</small><strong id="satisfaction">0</strong></div>
+<div class="stat"><small>行政信頼度</small><strong id="trust">0</strong></div>
+<div class="stat"><small>人口</small><strong id="population">0人</strong></div>
+<div class="stat"><small>政策数</small><strong id="policies">0件</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>都市政策</h3>
+<select id="policySelect">
+<option value="welfare">福祉充実政策</option>
+<option value="education">教育支援政策</option>
+<option value="environment">環境保全政策</option>
+<option value="business">企業誘致政策</option>
+<option value="transport">交通整備政策</option>
+<option value="safety">防災・安全政策</option>
+</select>
+<div class="buttons">
+<button onclick="enactPolicy()">政策を実施</button>
+<button onclick="reviewPolicy()">政策を見直す</button>
+<button onclick="holdAssembly()">市民議会を開催</button>
+<button onclick="conductSurvey()">住民アンケート</button>
+<button onclick="collectTax()">税収を回収</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">自治都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">自治都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ hall:{name:"市役所",icon:"🏛️",cost:3000,capacity:10},
+ council:{name:"市議会議事堂",icon:"🏢",cost:2600,capacity:8},
+ service:{name:"行政サービス窓口",icon:"🏢",cost:1500,capacity:8},
+ community:{name:"市民交流センター",icon:"🤝",cost:1800,capacity:10},
+ planning:{name:"都市計画局",icon:"🗺️",cost:2200,capacity:7},
+ audit:{name:"行政監査局",icon:"📋",cost:2000,capacity:6}
+};
+const POLICY={
+ welfare:{name:"福祉充実",cost:500,days:5,satisfaction:6,trust:3},
+ education:{name:"教育支援",cost:450,days:5,satisfaction:4,trust:4},
+ environment:{name:"環境保全",cost:400,days:5,satisfaction:5,trust:3},
+ business:{name:"企業誘致",cost:650,days:5,satisfaction:2,trust:5},
+ transport:{name:"交通整備",cost:550,days:5,satisfaction:4,trust:3},
+ safety:{name:"防災・安全",cost:500,days:5,satisfaction:5,trust:4}
+};
+let data={money:5000,day:1,governance:{}};
+let selected=null,mode="select",message="自治都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.governance&&typeof data.governance==="object"?data.governance:{};
+ data.governance={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  policies:Array.isArray(o.policies)?o.policies.filter(p=>p&&POLICY[p.type]&&n(p.days)>0).map(p=>({...p,days:Math.max(0,n(p.days))})):[],
+  satisfaction:Math.max(0,Math.min(100,n(o.satisfaction??55))),
+  trust:Math.max(0,Math.min(100,n(o.trust??45))),
+  totalTax:Math.max(0,n(o.totalTax)),
+  totalPolicyCost:Math.max(0,n(o.totalPolicyCost)),
+  assemblies:Math.max(0,n(o.assemblies)),
+  surveys:Math.max(0,n(o.surveys)),
+  taxRate:Math.max(0,Math.min(20,n(o.taxRate??5))),
+  lastTaxDay:Math.max(0,n(o.lastTaxDay)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.governance.facilities;}
+function policies(){return data.governance.policies;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.realEstate&&data.realEstate.properties,data.investment&&data.investment.facilities,
+ data.insurance&&data.insurance.facilities,data.legal&&data.legal.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function capacity(){
+ return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);
+}
+function population(){
+ const residents=data.housing&&Array.isArray(data.housing.residents)?data.housing.residents.length:0;
+ return residents||n(data.housing&&data.housing.population);
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const g=data.governance;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("satisfaction").textContent=Math.floor(g.satisfaction)+"/100";
+ $("trust").textContent=Math.floor(g.trust)+"/100";
+ $("population").textContent=population()+"人";
+ $("policies").textContent=policies().length+"件";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>行政処理能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"governance_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=600*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("行政施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("行政施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"行政施設を稼働しました。":"行政施設を停止しました。");
+}
+function enactPolicy(){
+ const g=data.governance,type=$("policySelect").value,p=POLICY[type];
+ if(policies().some(v=>v.type===type)){notify("この政策はすでに実施中です。");return;}
+ if(active("hall").length===0){notify("市役所を建設して稼働してください。");return;}
+ if(data.money<p.cost){notify("政策予算が足りません。");return;}
+ data.money-=p.cost;g.totalPolicyCost+=p.cost;
+ policies().push({type,days:p.days});
+ g.satisfaction=Math.min(100,g.satisfaction+p.satisfaction);
+ g.trust=Math.min(100,g.trust+p.trust);
+ save();render();notify(p.name+"を実施しました。効果は"+p.days+"日間です。");
+}
+function reviewPolicy(){
+ const g=data.governance,p=policies()[0];
+ if(!p){notify("見直す政策がありません。");return;}
+ const refund=Math.floor(POLICY[p.type].cost*.2);
+ data.money+=refund;
+ g.satisfaction=Math.max(0,g.satisfaction-1);
+ g.policies=policies().filter(v=>v!==p);
+ save();render();notify(POLICY[p.type].name+"を見直しました。予算を"+refund+"G回収しました。");
+}
+function holdAssembly(){
+ const g=data.governance;
+ if(active("council").length===0){notify("市議会議事堂を稼働してください。");return;}
+ const cost=150;
+ if(data.money<cost){notify("議会開催費用が足りません。");return;}
+ data.money-=cost;g.assemblies++;
+ g.trust=Math.min(100,g.trust+5);
+ g.satisfaction=Math.min(100,g.satisfaction+2);
+ save();render();notify("市民議会を開催。住民参加と行政信頼度が向上しました。");
+}
+function conductSurvey(){
+ const g=data.governance;
+ if(active("community").length===0&&active("service").length===0){notify("市民交流センターか行政サービス窓口を稼働してください。");return;}
+ const cost=100;
+ if(data.money<cost){notify("アンケート費用が足りません。");return;}
+ data.money-=cost;g.surveys++;
+ g.satisfaction=Math.min(100,g.satisfaction+3);
+ save();render();notify("住民アンケートを実施。満足度が向上しました。");
+}
+function collectTax(){
+ const g=data.governance;
+ if(g.lastTaxDay===data.day){notify("本日の税収は回収済みです。");return;}
+ const residents=population();
+ const businesses=data.employment&&Array.isArray(data.employment.facilities)?data.employment.facilities.length:0;
+ const amount=Math.floor(residents*2+businesses*25+capacity()*3);
+ if(amount<=0){notify("税収がありません。住民や稼働施設を増やしてください。");return;}
+ data.money+=amount;g.totalTax+=amount;g.lastTaxDay=data.day;
+ save();render();notify("都市税収"+amount+"Gを回収しました。");
+}
+function advanceDay(){
+ const g=data.governance;data.day++;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=15;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.5);
+ });
+ policies().forEach(p=>p.days--);
+ const expired=policies().filter(p=>p.days<=0);
+ expired.forEach(p=>{g.satisfaction=Math.max(0,g.satisfaction-1);});
+ g.policies=policies().filter(p=>p.days>0);
+ if(active("hall").length===0)g.trust=Math.max(0,g.trust-1);
+ if(g.satisfaction<40)g.trust=Math.max(0,g.trust-1);
+ data.money=Math.max(0,data.money-upkeep);
+ save();render();notify("1日経過。行政施設維持費："+upkeep+"G。終了政策："+expired.length+"件。");
+}
+function showReport(){
+ const g=data.governance;
+ notify("【自治都市レポート】\n"+
+ "行政施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "行政処理能力："+capacity()+"\n人口："+population()+"人\n"+
+ "住民満足度："+Math.floor(g.satisfaction)+"/100\n行政信頼度："+Math.floor(g.trust)+"/100\n"+
+ "実施中政策："+policies().length+"件\n市民議会："+g.assemblies+"回\n"+
+ "住民アンケート："+g.surveys+"回\n累計税収："+g.totalTax+"G\n政策支出："+g.totalPolicyCost+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
