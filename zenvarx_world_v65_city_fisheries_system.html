@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V65 — Fisheries System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254b60;border:1px solid #42677b;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V65</b><span>FISHERIES SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>水産都市マップ</h3>
+<div id="map"></div>
+<p class="muted">漁港・養殖場・水産加工場を建設して、魚介類を生産・加工・販売しよう。</p>
+</div>
+<div class="panel">
+<h3>水産施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>水産都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>水産在庫</small><strong id="stock">0</strong></div>
+<div class="stat"><small>生産能力</small><strong id="production">0</strong></div>
+<div class="stat"><small>水産収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>水質</small><strong id="quality">0%</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">施設を稼働</button>
+<button class="wide" onclick="closeSelected()">施設を停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>水産管理</h3>
+<div class="buttons">
+<button onclick="produce()">水産物を生産</button>
+<button onclick="process()">水産物を加工</button>
+<button onclick="sell()">水産物を販売</button>
+<button onclick="cleanWater()">水質を改善</button>
+<button class="wide" onclick="showReport()">水産都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">水産都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ port:{name:"漁港",icon:"⚓",cost:1300,capacity:0,output:0},
+ farm:{name:"養殖場",icon:"🐟",cost:1100,capacity:30,output:35},
+ deep:{name:"大型養殖場",icon:"🐠",cost:1800,capacity:50,output:60},
+ processing:{name:"水産加工場",icon:"🏭",cost:1500,capacity:0,output:0},
+ market:{name:"魚市場",icon:"🦐",cost:1000,capacity:0,output:0},
+ research:{name:"水産研究所",icon:"🔬",cost:1700,capacity:0,output:0}
+};
+let data={money:5000,day:1,fisheries:{}};
+let selected=null,mode="select",message="水産都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.fisheries&&typeof data.fisheries==="object"?data.fisheries:{};
+ data.fisheries={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  stock:Math.max(0,n(o.stock)),
+  processed:Math.max(0,n(o.processed)),
+  quality:Math.max(0,Math.min(100,n(o.quality??75))),
+  research:Math.max(0,n(o.research)),
+  totalProduced:Math.max(0,n(o.totalProduced)),
+  totalSold:Math.max(0,n(o.totalSold)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome)),
+  lastProduction:Math.max(0,n(o.lastProduction)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.fisheries.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const f=data.fisheries;
+ let production=0;
+ facilities().forEach(v=>{
+  const t=TYPES[v.type];
+  if(v.open&&t.output>0){
+   production+=t.output*v.level*(v.condition/100);
+  }
+ });
+ const researchBonus=Math.min(.5,f.research*.02);
+ return {production:Math.floor(production*(1+researchBonus)),quality:f.quality};
+}
+function render(){
+ const c=calculate();$("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("stock").textContent=data.fisheries.stock;
+ $("production").textContent=c.production;
+ $("income").textContent=data.fisheries.lastIncome+"G";
+ $("quality").textContent=Math.round(c.quality)+"%";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ (TYPES[f.type].output>0?"<br>生産能力："+TYPES[f.type].output*f.level:"");
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"fish_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();
+ notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=500*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function produce(){
+ const c=calculate(),f=data.fisheries;
+ if(c.production<=0){notify("稼働中の養殖施設がありません。");return;}
+ const amount=Math.floor(c.production*c.quality/100);
+ if(amount<=0){notify("水質が低く、生産できません。");return;}
+ f.stock+=amount;f.totalProduced+=amount;f.lastProduction=amount;
+ save();render();notify("水産物を"+amount+"個生産しました。");
+}
+function process(){
+ const f=data.fisheries;
+ const plant=facilities().filter(v=>v.type==="processing"&&v.open).reduce((s,v)=>s+20*v.level,0);
+ if(plant<=0){notify("稼働中の水産加工場が必要です。");return;}
+ const amount=Math.min(f.stock,plant);
+ if(amount<=0){notify("加工する水産物がありません。");return;}
+ f.stock-=amount;f.processed+=Math.floor(amount*1.2);
+ save();render();notify(amount+"個を加工し、"+Math.floor(amount*1.2)+"個の加工品を生産しました。");
+}
+function sell(){
+ const f=data.fisheries;
+ const amount=Math.min(100,f.stock+f.processed);
+ if(amount<=0){notify("販売できる水産物がありません。");return;}
+ const fromProcessed=Math.min(amount,f.processed);
+ f.processed-=fromProcessed;
+ const fromStock=amount-fromProcessed;
+ f.stock-=fromStock;
+ const market=facilities().filter(v=>v.type==="market"&&v.open).reduce((s,v)=>s+v.level,0);
+ const price=10+market*2;
+ const revenue=amount*price;
+ f.totalSold+=amount;f.totalIncome+=revenue;f.lastIncome=revenue;
+ data.money+=revenue;
+ save();render();notify(amount+"個を販売し、"+revenue+"Gを獲得しました。");
+}
+function cleanWater(){
+ const f=data.fisheries;
+ const cost=250;
+ if(data.money<cost){notify("水質改善費用が足りません。");return;}
+ if(f.quality>=100){notify("水質はすでに良好です。");return;}
+ data.money-=cost;f.quality=Math.min(100,f.quality+15);
+ save();render();notify("水質が改善しました。");
+}
+function advanceDay(){
+ const f=data.fisheries;data.day++;
+ let upkeep=0;
+ facilities().forEach(v=>{
+  if(v.open){upkeep+=20;v.condition=Math.max(0,v.condition-2);}
+  else v.condition=Math.max(0,v.condition-1);
+ });
+ const research=facilities().filter(v=>v.type==="research"&&v.open).reduce((s,v)=>s+v.level,0);
+ f.research=Math.min(25,f.research+research);
+ f.quality=Math.max(20,f.quality-(facilities().filter(v=>v.type==="farm"||v.type==="deep").length?1:0));
+ data.money=Math.max(0,data.money-upkeep);
+ f.lastIncome=0;
+ save();render();
+ notify("1日経過。施設維持費："+upkeep+"G。水質："+Math.round(f.quality)+"%。");
+}
+function showReport(){
+ const f=data.fisheries,c=calculate();
+ notify("【水産都市レポート】\n"+
+ "水産施設："+facilities().length+"件\n稼働施設："+facilities().filter(v=>v.open).length+"件\n"+
+ "生産能力："+c.production+"個\n水産物在庫："+f.stock+"個\n加工品在庫："+f.processed+"個\n"+
+ "水質："+Math.round(f.quality)+"%\n研究レベル："+f.research+"\n累計生産："+f.totalProduced+
+ "個\n累計販売："+f.totalSold+"個\n累計収益："+f.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
