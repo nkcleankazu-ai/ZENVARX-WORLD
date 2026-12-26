@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V108 — Port Fee Management</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#22334b;--line:#354961;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;color:var(--gold);margin:0 0 13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);padding:12px;border-radius:10px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V108</small>
+<h1>国際港湾・料金／収益管理</h1>
+<p>港湾使用料・追加料金・請求記録・入金管理</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>請求件数</span><strong id="total">0</strong></div>
+<div class="stat"><span>未払い件数</span><strong id="unpaid">0</strong></div>
+<div class="stat"><span>入金件数</span><strong id="paidCount">0</strong></div>
+<div class="stat"><span>請求総額</span><strong id="billed">¥0</strong></div>
+<div class="stat"><span>入金総額</span><strong id="received">¥0</strong></div>
+<div class="stat"><span>未収金</span><strong id="outstanding">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>港湾料金を設定</h2>
+<div class="grid">
+<div><label for="feeSmall">小型船基本料金</label><input id="feeSmall" type="number" min="0" max="100000000" step="100" value="1000"></div>
+<div><label for="feeMedium">中型船基本料金</label><input id="feeMedium" type="number" min="0" max="100000000" step="100" value="3000"></div>
+<div><label for="feeLarge">大型船基本料金</label><input id="feeLarge" type="number" min="0" max="100000000" step="100" value="6000"></div>
+<div><label for="hourRate">時間追加料金（1時間）</label><input id="hourRate" type="number" min="0" max="100000000" step="100" value="500"></div>
+</div>
+<div class="actions"><button id="saveSettings">料金設定を保存</button></div>
+<p class="note">この料金設定はV108内での新規請求に使用します。V106・V107の既存記録の料金は変更しません。</p>
+</section>
+
+<section class="panel">
+<h2>新規請求を作成</h2>
+<div class="grid">
+<div><label for="customer">請求先・運航会社</label><input id="customer" maxlength="50" placeholder="会社名"></div>
+<div><label for="ship">船舶名</label><input id="ship" maxlength="50" placeholder="船舶名"></div>
+<div><label for="size">船舶規模</label><select id="size">
+<option value="small">小型</option><option value="medium">中型</option><option value="large">大型</option>
+</select></div>
+<div><label for="hours">利用時間</label><input id="hours" type="number" min="1" max="720" value="2"></div>
+<div><label for="extra">追加料金</label><input id="extra" type="number" min="0" max="100000000" value="0"></div>
+<div><label for="description">請求内容</label><input id="description" maxlength="100" placeholder="港湾使用料など"></div>
+</div>
+<div class="actions"><button id="create">請求書を作成</button></div>
+</section>
+
+<section class="panel">
+<h2>請求管理</h2>
+<div class="grid">
+<div><label for="filter">表示対象</label><select id="filter">
+<option value="all">すべて</option><option value="unpaid">未払い</option><option value="paid">入金済み</option>
+</select></div>
+<div><label for="selected">請求を選択</label><select id="selected"></select></div>
+</div>
+<div id="list"></div>
+<div class="actions">
+<button id="markPaid">入金を記録</button>
+<button id="cancel" class="danger">請求を取消</button>
+</div>
+<p class="note">入金記録はV108の収益台帳に記録します。共通資金への加算は、二重計上を防ぐため行いません。</p>
+</section>
+
+<section class="panel">
+<h2>収益台帳</h2>
+<div id="ledger"></div>
+<div class="actions">
+<button id="export" class="secondary">CSV書き出し</button>
+<button id="reset" class="danger">V108データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V108 · PORT FEE MANAGEMENT</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT="zenvarx-continent-v2";
+const KEY="portFeeManagementV108";
+const $=id=>document.getElementById(id);
+const yen=v=>"¥"+Math.max(0,Math.floor(Number(v)||0)).toLocaleString("ja-JP");
+const sizes={small:"小型",medium:"中型",large:"大型"};
+let state={
+ settings:{small:1000,medium:3000,large:6000,hourRate:500},
+ invoices:[],ledger:[],nextId:1
+};
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const x=JSON.parse(localStorage.getItem(ROOT)||"{}");
+  return x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+ }catch(e){return {};}
+}
+function save(){
+ const root=readRoot();root[KEY]=state;
+ try{localStorage.setItem(ROOT,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function numberInput(id,max=100000000){
+ const v=Number($(id).value);
+ if(!Number.isFinite(v)||v<0||v>max)return null;
+ return Math.floor(v);
+}
+function load(){
+ const raw=readRoot()[KEY];
+ if(!raw||typeof raw!=="object")return;
+ const s=raw.settings||{};
+ state.settings={
+  small:Math.max(0,Number(s.small)||0),
+  medium:Math.max(0,Number(s.medium)||0),
+  large:Math.max(0,Number(s.large)||0),
+  hourRate:Math.max(0,Number(s.hourRate)||0)
+ };
+ state.invoices=Array.isArray(raw.invoices)?raw.invoices:[];
+ state.ledger=Array.isArray(raw.ledger)?raw.ledger:[];
+ state.nextId=Math.max(1,Math.floor(Number(raw.nextId)||1));
+ state.invoices=state.invoices.filter(x=>x&&typeof x==="object").map(x=>({
+  id:Math.max(1,Math.floor(Number(x.id)||1)),
+  customer:String(x.customer||"").slice(0,50),
+  ship:String(x.ship||"").slice(0,50),
+  size:Object.hasOwn(sizes,x.size)?x.size:"small",
+  hours:Math.max(1,Math.floor(Number(x.hours)||1)),
+  extra:Math.max(0,Math.floor(Number(x.extra)||0)),
+  description:String(x.description||"").slice(0,100),
+  amount:Math.max(0,Math.floor(Number(x.amount)||0)),
+  status:["unpaid","paid","cancelled"].includes(x.status)?x.status:"unpaid",
+  created:String(x.created||""),
+  paidAt:String(x.paidAt||"")
+ }));
+ state.ledger=state.ledger.filter(x=>x&&typeof x==="object").slice(0,200).map(x=>({
+  text:String(x.text||"").slice(0,200),
+  amount:Math.max(0,Math.floor(Number(x.amount)||0)),
+  at:String(x.at||"")
+ }));
+ state.nextId=Math.max(state.nextId,...state.invoices.map(x=>x.id+1),1);
+}
+function applySettings(){
+ const values={
+  small:numberInput("feeSmall"),
+  medium:numberInput("feeMedium"),
+  large:numberInput("feeLarge"),
+  hourRate:numberInput("hourRate")
+ };
+ if(Object.values(values).some(v=>v===null)){say("料金には0以上の数値を入力してください。");return;}
+ const old=state.settings;state.settings=values;
+ if(!save()){state.settings=old;return;}
+ say("料金設定を保存しました。");
+}
+function createInvoice(){
+ const customer=$("customer").value.trim(),ship=$("ship").value.trim(),description=$("description").value.trim();
+ const hours=numberInput("hours",720),extra=numberInput("extra");
+ const size=$("size").value;
+ if(!customer||!ship||!description){say("請求先・船舶名・請求内容を入力してください。");return;}
+ if(hours===null||hours<1||extra===null||!Object.hasOwn(sizes,size)){say("利用時間・追加料金を確認してください。");return;}
+ const amount=state.settings[size]+state.settings.hourRate*hours+extra;
+ if(!Number.isSafeInteger(amount)){say("請求額が上限を超えています。");return;}
+ const invoice={
+  id:state.nextId,customer,ship,size,hours,extra,description,
+  amount,status:"unpaid",created:new Date().toLocaleString("ja-JP"),paidAt:""
+ };
+ state.nextId++;state.invoices.unshift(invoice);
+ if(!save()){state.invoices.shift();state.nextId--;return;}
+ $("customer").value="";$("ship").value="";$("description").value="";$("extra").value="0";
+ render();say("請求書を作成しました。請求額："+yen(amount));
+}
+function selected(){return state.invoices.find(x=>x.id===Number($("selected").value));}
+function markPaid(){
+ const inv=selected();
+ if(!inv||inv.status!=="unpaid"){say("未払いの請求を選択してください。");return;}
+ const old=inv.status,oldDate=inv.paidAt;
+ inv.status="paid";inv.paidAt=new Date().toLocaleString("ja-JP");
+ const entry={text:"入金 #"+inv.id+" "+inv.customer+" / "+inv.ship,amount:inv.amount,at:inv.paidAt};
+ state.ledger.unshift(entry);
+ if(!save()){inv.status=old;inv.paidAt=oldDate;state.ledger.shift();return;}
+ render();say("入金を記録しました。");
+}
+function cancelInvoice(){
+ const inv=selected();
+ if(!inv||inv.status!=="unpaid"){say("取消できる未払い請求を選択してください。");return;}
+ if(!confirm("この請求を取り消しますか？"))return;
+ const old=inv.status;inv.status="cancelled";
+ if(!save()){inv.status=old;return;}
+ render();say("請求を取り消しました。");
+}
+function row(title,detail,right){
+ const d=document.createElement("div");d.className="item";
+ const left=document.createElement("div"),strong=document.createElement("strong"),small=document.createElement("small"),span=document.createElement("span");
+ strong.textContent=title;small.textContent=detail;span.className="pill";span.textContent=right;
+ left.append(strong,small);d.append(left,span);return d;
+}
+function render(){
+ const active=state.invoices.filter(x=>x.status!=="cancelled");
+ const paid=active.filter(x=>x.status==="paid");
+ const unpaid=active.filter(x=>x.status==="unpaid");
+ $("total").textContent=state.invoices.length;
+ $("unpaid").textContent=unpaid.length;
+ $("paidCount").textContent=paid.length;
+ $("billed").textContent=yen(active.reduce((a,x)=>a+x.amount,0));
+ $("received").textContent=yen(paid.reduce((a,x)=>a+x.amount,0));
+ $("outstanding").textContent=yen(unpaid.reduce((a,x)=>a+x.amount,0));
+ $("feeSmall").value=state.settings.small;
+ $("feeMedium").value=state.settings.medium;
+ $("feeLarge").value=state.settings.large;
+ $("hourRate").value=state.settings.hourRate;
+ const old=$("selected").value,sel=$("selected");sel.replaceChildren();
+ for(const x of state.invoices){
+  const o=document.createElement("option");o.value=String(x.id);
+  o.textContent="#"+x.id+" "+x.customer+" / "+x.ship+"（"+x.amount.toLocaleString()+"円）";sel.append(o);
+ }
+ if(state.invoices.some(x=>String(x.id)===old))sel.value=old;
+ const inv=selected();
+ $("markPaid").disabled=!inv||inv.status!=="unpaid";
+ $("cancel").disabled=!inv||inv.status!=="unpaid";
+ const filter=$("filter").value;
+ const visible=state.invoices.filter(x=>filter==="all"||x.status===filter);
+ const list=$("list");list.replaceChildren();
+ if(!visible.length){const e=document.createElement("div");e.className="empty";e.textContent="請求記録はありません。";list.append(e);}
+ for(const x of visible){
+  const label=x.status==="paid"?"入金済み":x.status==="cancelled"?"取消":"未払い";
+  list.append(row("#"+x.id+" "+x.customer+" / "+x.ship,x.description+"・"+sizes[x.size]+"・"+x.hours+"時間・"+x.created,yen(x.amount)+" / "+label));
+ }
+ const ledger=$("ledger");ledger.replaceChildren();
+ if(!state.ledger.length){const e=document.createElement("div");e.className="empty";e.textContent="入金記録はありません。";ledger.append(e);}
+ for(const x of state.ledger)ledger.append(row(x.text,x.at,yen(x.amount)));
+}
+function exportCSV(){
+ const rows=[["ID","請求先","船舶","規模","時間","追加料金","内容","請求額","状態","作成日時","入金日時"]];
+ for(const x of state.invoices)rows.push([x.id,x.customer,x.ship,sizes[x.size],x.hours,x.extra,x.description,x.amount,x.status,x.created,x.paidAt]);
+ const quote=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v108_port_fee_ledger.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V108の料金・請求・収益台帳だけを初期化します。よろしいですか？"))return;
+ const old=state;
+ state={settings:{small:1000,medium:3000,large:6000,hourRate:500},invoices:[],ledger:[],nextId:1};
+ if(!save()){state=old;return;}
+ render();say("V108データを初期化しました。");
+}
+$("saveSettings").addEventListener("click",applySettings);
+$("create").addEventListener("click",createInvoice);
+$("markPaid").addEventListener("click",markPaid);
+$("cancel").addEventListener("click",cancelInvoice);
+$("filter").addEventListener("change",render);
+$("selected").addEventListener("change",render);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
