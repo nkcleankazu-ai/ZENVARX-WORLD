@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V98 — Customs Inspection</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#ef8585}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:19px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:11px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.pill.warn{border-color:#815c42;color:#e6b37d}
+.pill.bad{border-color:#75404c;color:#ef8585}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:16px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V98</small>
+<h1>港湾コンテナ検査・通関管理</h1>
+<p>輸出入貨物の検査・通関手続き・関税管理</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>検査件数</span><strong id="inspectionCount">0</strong></div>
+<div class="stat"><span>通関完了</span><strong id="clearedCount">0</strong></div>
+<div class="stat"><span>保留件数</span><strong id="pendingCount">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>通関管理状況</h2>
+<div class="stats">
+<div class="stat"><span>関税収入</span><strong id="taxRevenue">¥0</strong></div>
+<div class="stat"><span>検査費用収入</span><strong id="inspectionRevenue">¥0</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</div>
+<p class="note">この画面はゲーム内の港湾管理シミュレーションです。実際の税関申告・法的通関手続きには使用できません。</p>
+</section>
+
+<section class="panel">
+<h2>貨物検査受付</h2>
+<div class="grid">
+<div><label for="cargoName">貨物名</label><input id="cargoName" maxlength="30" placeholder="例：木材コンテナ"></div>
+<div><label for="cargoType">貨物種類</label>
+<select id="cargoType">
+<option value="wood">木材</option><option value="stone">石材</option>
+<option value="fish">魚</option><option value="food">食料</option>
+<option value="iron">鉄</option><option value="coal">石炭</option>
+<option value="oil">石油</option><option value="grain">穀物</option>
+</select></div>
+<div><label for="cargoAmount">貨物数量</label><input id="cargoAmount" type="number" min="1" max="10000" value="10"></div>
+<div><label for="cargoValue">申告評価額（ゲーム内）</label><input id="cargoValue" type="number" min="1" max="100000000" value="10000"></div>
+<div><label for="tradeDirection">輸出入区分</label>
+<select id="tradeDirection"><option value="import">輸入</option><option value="export">輸出</option></select></div>
+<div><label for="inspectionLevel">検査レベル</label>
+<select id="inspectionLevel"><option value="standard">通常検査</option><option value="strict">厳格検査</option><option value="quick">簡易検査</option></select></div>
+</div>
+<div class="actions"><button id="registerBtn">検査受付</button></div>
+</section>
+
+<section class="panel">
+<h2>検査待ち・通関手続き</h2>
+<div id="caseList"></div>
+</section>
+
+<section class="panel">
+<h2>検査・通関履歴</h2>
+<div id="history"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">表示更新</button><button class="secondary" id="resetBtn">V98データ初期化</button></div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V98 · CUSTOMS INSPECTION & CLEARANCE</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="customsInspectionV98";
+const $=id=>document.getElementById(id);
+const TYPES={
+ wood:"木材",stone:"石材",fish:"魚",food:"食料",
+ iron:"鉄",coal:"石炭",oil:"石油",grain:"穀物"
+};
+const LEVELS={
+ standard:{name:"通常検査",fee:500,rate:0.05},
+ strict:{name:"厳格検査",fee:1200,rate:0.08},
+ quick:{name:"簡易検査",fee:250,rate:0.03}
+};
+let root={};
+let state={cases:[],nextId:1,inspectionCount:0,clearedCount:0,taxRevenue:0,inspectionRevenue:0,history:[]};
+const num=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function message(s){$("message").textContent=s;}
+function load(){
+ try{
+  const v=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  root=v&&typeof v==="object"&&!Array.isArray(v)?v:{};
+ }catch(e){root={};}
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   cases:Array.isArray(raw.cases)?raw.cases:[],
+   nextId:num(raw.nextId,1),
+   inspectionCount:num(raw.inspectionCount),
+   clearedCount:num(raw.clearedCount),
+   taxRevenue:num(raw.taxRevenue),
+   inspectionRevenue:num(raw.inspectionRevenue),
+   history:Array.isArray(raw.history)?raw.history.slice(-50):[]
+  };
+ }
+ state.cases=state.cases.filter(c=>c&&typeof c==="object").map(c=>({
+  id:num(c.id,1),name:String(c.name||"貨物").slice(0,30),
+  type:TYPES[c.type]?c.type:"wood",amount:num(c.amount,1,10000),
+  value:num(c.value,1),direction:c.direction==="export"?"export":"import",
+  level:LEVELS[c.level]?c.level:"standard",
+  status:["pending","passed","cleared","held"].includes(c.status)?c.status:"pending",
+  tax:num(c.tax),fee:num(c.fee),created:String(c.created||"")
+ }));
+ state.nextId=Math.max(state.nextId,...state.cases.map(c=>c.id+1),1);
+}
+function save(){
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){message("保存に失敗しました。");}
+}
+function getMoney(){return num(root.money);}
+function setMoney(v){root.money=num(v);}
+function addHistory(s){
+ state.history.unshift({text:s,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,50);
+}
+function register(){
+ const name=$("cargoName").value.trim();
+ const type=$("cargoType").value;
+ const amount=num($("cargoAmount").value,1,10000);
+ const value=num($("cargoValue").value,1,100000000);
+ const direction=$("tradeDirection").value;
+ const level=$("inspectionLevel").value;
+ if(!name){message("貨物名を入力してください。");return;}
+ if(!TYPES[type]||!LEVELS[level]||!["import","export"].includes(direction)||amount<1||value<1){
+  message("入力内容を確認してください。");return;
+ }
+ const spec=LEVELS[level];
+ const fee=spec.fee;
+ if(getMoney()<fee){message("検査受付費用が不足しています。");return;}
+ setMoney(getMoney()-fee);
+ const c={
+  id:state.nextId++,name,type,amount,value,direction,level,
+  status:"pending",tax:Math.floor(value*spec.rate),fee,
+  created:new Date().toLocaleString("ja-JP")
+ };
+ state.cases.unshift(c);
+ state.inspectionCount++;
+ addHistory("受付 #"+c.id+" "+name+" "+amount+"個");
+ save();render();message("検査を受け付けました。");
+ $("cargoName").value="";
+}
+function inspect(id){
+ const c=state.cases.find(x=>x.id===id);
+ if(!c||c.status!=="pending")return;
+ c.status="passed";
+ addHistory("検査合格 #"+id+" "+c.name);
+ save();render();message("検査に合格しました。通関手続きへ進めます。");
+}
+function hold(id){
+ const c=state.cases.find(x=>x.id===id);
+ if(!c||c.status!=="pending")return;
+ c.status="held";
+ addHistory("検査保留 #"+id+" "+c.name);
+ save();render();message("貨物を保留にしました。");
+}
+function clear(id){
+ const c=state.cases.find(x=>x.id===id);
+ if(!c||c.status!=="passed")return;
+ const tax=c.direction==="import"?c.tax:0;
+ if(getMoney()+tax<0){message("資金を確認してください。");return;}
+ setMoney(getMoney()+tax);
+ c.status="cleared";
+ state.clearedCount++;
+ state.taxRevenue+=tax;
+ state.inspectionRevenue+=c.fee;
+ addHistory("通関完了 #"+id+" "+c.name+" 関税 "+yen(tax));
+ save();render();message("通関が完了しました。関税 "+yen(tax)+" を受領しました。");
+}
+function render(){
+ $("inspectionCount").textContent=state.inspectionCount;
+ $("clearedCount").textContent=state.clearedCount;
+ $("pendingCount").textContent=state.cases.filter(c=>c.status==="pending"||c.status==="passed").length;
+ $("taxRevenue").textContent=yen(state.taxRevenue);
+ $("inspectionRevenue").textContent=yen(state.inspectionRevenue);
+ $("money").textContent=yen(getMoney());
+ $("caseList").replaceChildren();
+ if(!state.cases.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="受付中の貨物はありません。";$("caseList").append(e);
+ }else{
+  for(const c of state.cases){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");
+   title.textContent="#"+c.id+" "+c.name;
+   const detail=document.createElement("small");
+   detail.textContent=TYPES[c.type]+"・"+c.amount+"個・"+(c.direction==="import"?"輸入":"輸出")+"・評価額 "+yen(c.value)+"・"+LEVELS[c.level].name;
+   const tax=document.createElement("small");
+   tax.textContent="予定関税 "+yen(c.direction==="import"?c.tax:0)+"・受付費用 "+yen(c.fee);
+   info.append(title,detail,tax);
+   const right=document.createElement("div");
+   const status=document.createElement("span");status.className="pill";
+   const statusNames={pending:"検査待ち",passed:"検査合格",cleared:"通関完了",held:"保留"};
+   status.textContent=statusNames[c.status];
+   if(c.status==="held")status.className="pill bad";
+   if(c.status==="pending")status.className="pill warn";
+   right.append(status);
+   const actions=document.createElement("div");actions.className="actions";
+   if(c.status==="pending"){
+    const pass=document.createElement("button");pass.textContent="検査合格";pass.addEventListener("click",()=>inspect(c.id));
+    const stop=document.createElement("button");stop.className="secondary";stop.textContent="保留";stop.addEventListener("click",()=>hold(c.id));
+    actions.append(pass,stop);
+   }else if(c.status==="passed"){
+    const clearBtn=document.createElement("button");clearBtn.textContent="通関完了";clearBtn.addEventListener("click",()=>clear(c.id));
+    actions.append(clearBtn);
+   }
+   right.append(actions);row.append(info,right);$("caseList").append(row);
+  }
+ }
+ $("history").replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="履歴はありません。";$("history").append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);$("history").append(row);
+  }
+ }
+}
+function reset(){
+ if(!confirm("V98の通関データだけを初期化します。よろしいですか？"))return;
+ state={cases:[],nextId:1,inspectionCount:0,clearedCount:0,taxRevenue:0,inspectionRevenue:0,history:[]};
+ save();render();message("V98データを初期化しました。他バージョンのデータは変更していません。");
+}
+$("registerBtn").addEventListener("click",register);
+$("refreshBtn").addEventListener("click",()=>{load();render();message("表示を更新しました。");});
+$("resetBtn").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
