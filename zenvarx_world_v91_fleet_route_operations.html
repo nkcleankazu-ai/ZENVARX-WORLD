@@ -1,0 +1,625 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V91 — Fleet Operations</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px}
+button,select,input{font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff;max-width:100%}
+button{background:#24699b;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:180px;overflow:auto;white-space:pre-line}
+.bar{height:9px;background:#0b1928;border-radius:9px;overflow:hidden;margin-top:6px}
+.bar span{display:block;height:100%;background:#43a9df}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V91</h1>
+<p>FLEET ROUTE OPERATIONS — 海運航路・船団運航管理</p>
+</header>
+<main>
+<section class="panel">
+<h2>船団運航状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>登録船舶</small><strong id="ships">0</strong></div>
+<div class="stat"><small>運航中</small><strong id="active">0</strong></div>
+<div class="stat"><small>累計運航収益</small><strong id="revenue">0 G</strong></div>
+<div class="stat"><small>完了航海</small><strong id="completed">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>運航可能な船舶</h2>
+<p class="muted">V89海運船団・V90造船所で完成した船舶を確認します。運航中の船舶は重複して割り当てられません。</p>
+<div id="fleet"></div>
+</section>
+
+<section class="panel">
+<h2>航路・運航契約</h2>
+<label for="shipSelect">運航する船舶</label>
+<select id="shipSelect"></select>
+<label for="destination">目的地</label>
+<select id="destination">
+<option value="north">北方連邦</option>
+<option value="south">南方共和国</option>
+<option value="east">東方諸島</option>
+<option value="west">西方王国</option>
+</select>
+<label for="cargo">輸送貨物</label>
+<select id="cargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="quantity">輸送数量</label>
+<input id="quantity" type="number" min="1" max="700" value="50">
+<div class="item"><div><b>予定輸送収益</b><small>貨物・航路・数量に応じて算出</small></div><strong id="reward">0 G</strong></div>
+<div class="item"><div><b>出港燃料費</b><small>契約開始時に支払い</small></div><strong id="fuel">0 G</strong></div>
+<div class="item"><div><b>航海日数</b><small>目的地までの往復日数</small></div><strong id="duration">--</strong></div>
+<div class="controls"><button id="dispatch" disabled>船舶を出港させる</button></div>
+<p class="muted" id="contractInfo">船舶を選択してください。</p>
+</section>
+
+<section class="panel">
+<h2>運航中の船団</h2>
+<div id="voyages"></div>
+</section>
+
+<section class="panel">
+<h2>船団の整備</h2>
+<label for="repairShip">整備する船舶</label>
+<select id="repairShip"></select>
+<div class="stats">
+<div class="stat"><small>現在の耐久度</small><strong id="condition">--</strong></div>
+<div class="stat"><small>整備費用</small><strong id="repairCost">0 G</strong></div>
+</div>
+<div class="bar"><span id="conditionBar" style="width:0%"></span></div>
+<div class="controls">
+<button id="repair">船舶を整備する</button>
+<button id="repairAll" class="secondary">全船舶を整備</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>運航経営</h2>
+<div class="stats">
+<div class="stat"><small>累計燃料費</small><strong id="fuelTotal">0 G</strong></div>
+<div class="stat"><small>累計整備費</small><strong id="repairTotal">0 G</strong></div>
+</div>
+<div class="controls">
+<button id="nextDay">1日進める</button>
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V91データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>運航記録</h2>
+<div class="log" id="logs"></div>
+</section>
+</main>
+<footer>ZENVARX WORLD V91 · FLEET ROUTE OPERATIONS</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const MODULE="fleetRouteOperationsV91";
+
+const destinations={
+ north:{name:"北方連邦",days:2,multiplier:1.10},
+ south:{name:"南方共和国",days:2,multiplier:1.05},
+ east:{name:"東方諸島",days:4,multiplier:1.35},
+ west:{name:"西方王国",days:3,multiplier:1.20}
+};
+
+const cargoTypes={
+ wood:{name:"木材",value:35},
+ stone:{name:"石材",value:30},
+ metal:{name:"金属",value:75},
+ food:{name:"食料",value:22},
+ energy:{name:"エネルギー",value:90}
+};
+
+function loadRoot(){
+ try{
+  const value=JSON.parse(localStorage.getItem(KEY)||"{}");
+  return value&&typeof value==="object"?value:{};
+ }catch(e){return {}}
+}
+
+let root=loadRoot();
+if(!root.inventory)root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function newState(){
+ return {
+  voyages:[],
+  revenue:0,
+  completed:0,
+  fuelTotal:0,
+  repairTotal:0,
+  nextId:1,
+  logs:["V91船団運航管理を開始しました。"]
+ };
+}
+
+let state=root[MODULE]&&typeof root[MODULE]==="object"
+ ?root[MODULE]:newState();
+
+if(!Array.isArray(state.voyages))state.voyages=[];
+if(!Array.isArray(state.logs))state.logs=[];
+state.nextId=Math.max(1,n(state.nextId)||1);
+
+function n(v){return Math.floor(Number(v)||0)}
+function fmt(v){return n(v).toLocaleString("ja-JP")+" G"}
+
+function log(message){
+ state.logs.unshift("DAY "+root.day+"： "+message);
+ state.logs=state.logs.slice(0,40);
+}
+
+function save(){
+ root[MODULE]=state;
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。");
+  return false;
+ }
+}
+
+function setMoney(value){
+ root.money=Math.max(0,n(value));
+}
+
+function getSources(){
+ const result=[];
+ const v89=root.globalShippingV89;
+ const v90=root.shipyardConstructionV90;
+
+ if(v89&&Array.isArray(v89.ships)){
+  v89.ships.forEach(ship=>{
+   if(ship&&Number.isFinite(Number(ship.id))){
+    result.push({
+     source:"v89",
+     sourceLabel:"V89海運船団",
+     id:Number(ship.id),
+     key:"v89-"+ship.id,
+     ship:ship
+    });
+   }
+  });
+ }
+
+ if(v90&&Array.isArray(v90.ships)){
+  v90.ships.forEach(ship=>{
+   if(ship&&Number.isFinite(Number(ship.id))){
+    result.push({
+     source:"v90",
+     sourceLabel:"V90造船所",
+     id:Number(ship.id),
+     key:"v90-"+ship.id,
+     ship:ship
+    });
+   }
+  });
+ }
+ return result;
+}
+
+function isAvailable(entry){
+ const s=entry.ship;
+ if(entry.source==="v89")return s.status==="航行可能";
+ if(entry.source==="v90")return s.status==="待機中"||s.status==="航行可能";
+ return false;
+}
+
+function getShip(key){
+ return getSources().find(entry=>entry.key===key);
+}
+
+function getCapacity(ship){
+ return Math.max(1,n(ship.capacity));
+}
+
+function getCondition(ship){
+ if(!Number.isFinite(Number(ship.condition)))return 100;
+ return Math.max(0,n(ship.condition));
+}
+
+function getMaxCondition(ship){
+ return Math.max(1,n(ship.maxCondition)||100);
+}
+
+function getRepairCost(ship){
+ return Math.ceil(Math.max(0,getMaxCondition(ship)-getCondition(ship))*35);
+}
+
+function selectedShip(){
+ return getShip(document.getElementById("shipSelect").value);
+}
+
+function selectedRepairShip(){
+ return getShip(document.getElementById("repairShip").value);
+}
+
+function calculate(){
+ const entry=selectedShip();
+ const route=destinations[document.getElementById("destination").value];
+ const cargo=cargoTypes[document.getElementById("cargo").value];
+ const qty=n(document.getElementById("quantity").value);
+
+ if(!entry||!route||!cargo||qty<1)return {reward:0,fuel:0,days:0,valid:false};
+
+ const reward=Math.floor(qty*cargo.value*route.multiplier*1.8);
+ const fuel=Math.ceil(reward*.12);
+ const days=route.days*2;
+
+ const valid=isAvailable(entry)&&
+  qty<=getCapacity(entry.ship)&&
+  getCondition(entry.ship)>=50;
+
+ return {reward,fuel,days,valid};
+}
+
+function updateSelect(id,availableOnly,preferred){
+ const select=document.getElementById(id);
+ select.replaceChildren();
+
+ const entries=getSources().filter(entry=>
+  !availableOnly||isAvailable(entry)
+ );
+
+ entries.forEach(entry=>{
+  const option=document.createElement("option");
+  option.value=entry.key;
+  option.textContent=entry.ship.name+" #"+entry.id+
+   "（"+entry.sourceLabel+"・積載 "+getCapacity(entry.ship)+"）";
+  select.append(option);
+ });
+
+ if(preferred&&[...select.options].some(o=>o.value===preferred)){
+  select.value=preferred;
+ }
+}
+
+function renderFleet(){
+ const container=document.getElementById("fleet");
+ container.replaceChildren();
+
+ const entries=getSources();
+
+ if(!entries.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="V89またはV90に登録された船舶はありません。";
+  container.append(empty);
+  return;
+ }
+
+ entries.forEach(entry=>{
+  const row=document.createElement("div");
+  row.className="item";
+
+  const left=document.createElement("div");
+  const title=document.createElement("b");
+  title.textContent=entry.ship.name+" #"+entry.id;
+  const sub=document.createElement("small");
+  sub.textContent=entry.sourceLabel+" ／ 積載量 "+
+   getCapacity(entry.ship)+" ／ 耐久 "+
+   getCondition(entry.ship)+"/"+getMaxCondition(entry.ship);
+  left.append(title,sub);
+
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent=isAvailable(entry)?"待機中":
+   entry.ship.status||"運航不可";
+
+  row.append(left,tag);
+  container.append(row);
+ });
+}
+
+function renderVoyages(){
+ const container=document.getElementById("voyages");
+ container.replaceChildren();
+
+ if(!state.voyages.length){
+  container.textContent="現在運航中の船舶はありません。";
+  return;
+ }
+
+ state.voyages.forEach(v=>{
+  const row=document.createElement("div");
+  row.className="item";
+
+  const left=document.createElement("div");
+  const title=document.createElement("b");
+  title.textContent=v.shipName+" → "+destinations[v.destination].name;
+  const sub=document.createElement("small");
+  sub.textContent=cargoTypes[v.cargo].name+" "+v.quantity+
+   "個 ／ 帰港まで残り "+v.remaining+"日";
+  left.append(title,sub);
+
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent=fmt(v.reward);
+
+  row.append(left,tag);
+  container.append(row);
+ });
+}
+
+function updateContract(){
+ const data=calculate();
+ const entry=selectedShip();
+ const route=destinations[document.getElementById("destination").value];
+ const qty=n(document.getElementById("quantity").value);
+
+ document.getElementById("reward").textContent=fmt(data.reward);
+ document.getElementById("fuel").textContent=fmt(data.fuel);
+ document.getElementById("duration").textContent=data.days?data.days+"日":"--";
+ document.getElementById("dispatch").disabled=!data.valid;
+
+ let message="";
+
+ if(!entry)message="運航可能な船舶を選択してください。";
+ else if(!isAvailable(entry))message="この船舶は現在運航できません。";
+ else if(qty<1)message="数量は1以上で入力してください。";
+ else if(qty>getCapacity(entry.ship))message="船舶の積載量を超えています。";
+ else if(getCondition(entry.ship)<50)message="船舶の整備が必要です。";
+ else message="出港先："+route.name+" ／ 往復 "+data.days+"日";
+
+ document.getElementById("contractInfo").textContent=message;
+}
+
+function updateRepair(){
+ const entry=selectedRepairShip();
+ const condition=document.getElementById("condition");
+ const cost=document.getElementById("repairCost");
+ const bar=document.getElementById("conditionBar");
+
+ if(!entry){
+  condition.textContent="--";
+  cost.textContent="0 G";
+  bar.style.width="0%";
+  document.getElementById("repair").disabled=true;
+  return;
+ }
+
+ const ship=entry.ship;
+ const current=getCondition(ship);
+ const maximum=getMaxCondition(ship);
+ const price=getRepairCost(ship);
+
+ condition.textContent=current+"/"+maximum;
+ cost.textContent=fmt(price);
+ bar.style.width=Math.min(100,current/maximum*100)+"%";
+ document.getElementById("repair").disabled=price<=0;
+}
+
+function render(){
+ document.getElementById("money").textContent=fmt(root.money);
+ document.getElementById("day").textContent=root.day;
+ document.getElementById("ships").textContent=getSources().length;
+ document.getElementById("active").textContent=state.voyages.length;
+ document.getElementById("revenue").textContent=fmt(state.revenue);
+ document.getElementById("completed").textContent=state.completed;
+ document.getElementById("fuelTotal").textContent=fmt(state.fuelTotal);
+ document.getElementById("repairTotal").textContent=fmt(state.repairTotal);
+
+ const oldShip=document.getElementById("shipSelect").value;
+ const oldRepair=document.getElementById("repairShip").value;
+
+ updateSelect("shipSelect",true,oldShip);
+ updateSelect("repairShip",false,oldRepair);
+
+ renderFleet();
+ renderVoyages();
+ updateContract();
+ updateRepair();
+
+ document.getElementById("repairAll").disabled=
+  !getSources().some(entry=>getRepairCost(entry.ship)>0);
+
+ document.getElementById("logs").textContent=state.logs.join("\n");
+}
+
+function dispatch(){
+ const entry=selectedShip();
+ const routeKey=document.getElementById("destination").value;
+ const cargoKey=document.getElementById("cargo").value;
+ const qty=n(document.getElementById("quantity").value);
+ const data=calculate();
+
+ if(!entry||!data.valid||!destinations[routeKey]||!cargoTypes[cargoKey]){
+  alert("船舶・航路・数量を確認してください。");
+  return;
+ }
+
+ if(n(root.money)<data.fuel){
+  alert("燃料費が不足しています。");
+  return;
+ }
+
+ const ship=entry.ship;
+ const originalStatus=ship.status;
+
+ setMoney(root.money-data.fuel);
+ state.fuelTotal+=data.fuel;
+
+ ship.status="V91運航中";
+ ship.condition=Math.max(0,getCondition(ship)-5);
+
+ state.voyages.push({
+  id:state.nextId++,
+  source:entry.source,
+  shipId:entry.id,
+  shipKey:entry.key,
+  shipName:ship.name,
+  originalStatus,
+  destination:routeKey,
+  cargo:cargoKey,
+  quantity:qty,
+  reward:data.reward,
+  remaining:data.days
+ });
+
+ log(ship.name+"が"+destinations[routeKey].name+
+  "へ出港しました。燃料費 "+fmt(data.fuel));
+
+ save();
+ render();
+}
+
+function completeVoyage(v){
+ const entry=getShip(v.shipKey);
+
+ if(entry&&entry.ship.status==="V91運航中"){
+  entry.ship.status=v.originalStatus||"航行可能";
+ }
+
+ setMoney(root.money+v.reward);
+ state.revenue+=v.reward;
+ state.completed++;
+
+ log(v.shipName+"が"+destinations[v.destination].name+
+  "から帰港しました。輸送収益 "+fmt(v.reward));
+}
+
+function advanceDay(){
+ root.day=n(root.day)+1;
+
+ const completed=[];
+
+ state.voyages.forEach(v=>{
+  v.remaining=Math.max(0,n(v.remaining)-1);
+  if(v.remaining===0)completed.push(v);
+ });
+
+ completed.forEach(completeVoyage);
+
+ const completedIds=new Set(completed.map(v=>v.id));
+ state.voyages=state.voyages.filter(v=>!completedIds.has(v.id));
+
+ save();
+ render();
+}
+
+function repairOne(){
+ const entry=selectedRepairShip();
+ if(!entry)return;
+
+ const ship=entry.ship;
+ const cost=getRepairCost(ship);
+
+ if(cost<=0){
+  alert("修理の必要はありません。");
+  return;
+ }
+
+ if(n(root.money)<cost){
+  alert("修理資金が不足しています。");
+  return;
+ }
+
+ setMoney(root.money-cost);
+ ship.condition=getMaxCondition(ship);
+ state.repairTotal+=cost;
+
+ log(ship.name+"を整備しました。費用 "+fmt(cost));
+
+ save();
+ render();
+}
+
+function repairAll(){
+ const entries=getSources().filter(entry=>getRepairCost(entry.ship)>0);
+
+ if(!entries.length){
+  alert("整備が必要な船舶はありません。");
+  return;
+ }
+
+ const cost=entries.reduce((sum,entry)=>sum+getRepairCost(entry.ship),0);
+
+ if(n(root.money)<cost){
+  alert("全船舶の整備費用が不足しています。必要額："+fmt(cost));
+  return;
+ }
+
+ setMoney(root.money-cost);
+
+ entries.forEach(entry=>{
+  entry.ship.condition=getMaxCondition(entry.ship);
+ });
+
+ state.repairTotal+=cost;
+ log("登録船舶を一括整備しました。費用 "+fmt(cost));
+
+ save();
+ render();
+}
+
+document.getElementById("dispatch").addEventListener("click",dispatch);
+document.getElementById("nextDay").addEventListener("click",advanceDay);
+document.getElementById("repair").addEventListener("click",repairOne);
+document.getElementById("repairAll").addEventListener("click",repairAll);
+
+["shipSelect","destination","cargo","quantity"].forEach(id=>{
+ document.getElementById(id).addEventListener("change",updateContract);
+});
+
+document.getElementById("quantity").addEventListener("input",updateContract);
+document.getElementById("repairShip").addEventListener("change",updateRepair);
+
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V91の運航データを保存しました。");
+});
+
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V91の運航記録だけを初期化します。V89・V90の船舶データと所持金は維持されます。よろしいですか？"))return;
+
+ state=newState();
+ save();
+ render();
+});
+
+render();
+</script>
+</body>
+</html>
