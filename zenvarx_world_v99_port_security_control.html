@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V99 — Port Security Control</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#ef8585}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:19px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:11px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.pill.warn{border-color:#815c42;color:#e6b37d}
+.pill.bad{border-color:#75404c;color:#ef8585}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:16px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V99</small>
+<h1>港湾セキュリティ・入出港管理</h1>
+<p>船舶登録・入港審査・港湾警備・出港許可</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>登録船舶数</span><strong id="shipCount">0</strong></div>
+<div class="stat"><span>港内船舶数</span><strong id="insideCount">0</strong></div>
+<div class="stat"><span>警備レベル</span><strong id="securityLevel">1</strong></div>
+</section>
+
+<section class="panel">
+<h2>港湾警備状況</h2>
+<div class="stats">
+<div class="stat"><span>警備予算</span><strong id="budget">¥0</strong></div>
+<div class="stat"><span>入港許可数</span><strong id="approvedCount">0</strong></div>
+<div class="stat"><span>警備対応件数</span><strong id="incidentCount">0</strong></div>
+</div>
+<p class="note">このシステムはゲーム内の港湾運営シミュレーションです。実際の港湾警備や船舶の安全管理には使用できません。</p>
+</section>
+
+<section class="panel">
+<h2>船舶登録</h2>
+<div class="grid">
+<div><label for="shipName">船舶名</label><input id="shipName" maxlength="32" placeholder="例：ゼンヴァークス号"></div>
+<div><label for="shipType">船舶タイプ</label>
+<select id="shipType">
+<option value="cargo">貨物船</option><option value="container">コンテナ船</option>
+<option value="passenger">旅客船</option><option value="tanker">タンカー</option>
+</select></div>
+<div><label for="shipSize">船舶規模</label>
+<select id="shipSize"><option value="small">小型</option><option value="medium">中型</option><option value="large">大型</option></select></div>
+<div><label for="captain">船長名</label><input id="captain" maxlength="32" placeholder="船長名"></div>
+</div>
+<div class="actions"><button id="registerBtn">船舶を登録</button></div>
+</section>
+
+<section class="panel">
+<h2>入出港管理</h2>
+<div class="grid">
+<div><label for="targetShip">対象船舶</label><select id="targetShip"></select></div>
+<div><label for="actionType">手続き</label><select id="actionType"><option value="arrival">入港審査</option><option value="departure">出港審査</option></select></div>
+</div>
+<div class="actions"><button id="inspectBtn">審査を実行</button></div>
+<p class="note">入港審査に合格した船舶は港内に入ります。港内の船舶は出港審査を受けて出港できます。</p>
+</section>
+
+<section class="panel">
+<h2>警備設備の強化</h2>
+<div class="stats">
+<div class="stat"><span>現在レベル</span><strong id="currentLevel">1</strong></div>
+<div class="stat"><span>次回強化費用</span><strong id="upgradeCost">¥100,000</strong></div>
+<div class="stat"><span>次の警備能力</span><strong id="nextLevel">2</strong></div>
+</div>
+<div class="actions"><button id="upgradeBtn">警備設備を強化</button></div>
+</section>
+
+<section class="panel">
+<h2>船舶一覧</h2>
+<div id="shipList"></div>
+</section>
+
+<section class="panel">
+<h2>警備・審査履歴</h2>
+<div id="history"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">更新</button><button class="danger" id="resetBtn">V99データ初期化</button></div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V99 · PORT SECURITY CONTROL</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portSecurityControlV99";
+const $=id=>document.getElementById(id);
+const SHIP_TYPES={cargo:"貨物船",container:"コンテナ船",passenger:"旅客船",tanker:"タンカー"};
+const SIZES={small:"小型",medium:"中型",large:"大型"};
+let root={};
+let state={ships:[],nextId:1,securityLevel:1,approvedCount:0,incidentCount:0,history:[]};
+const num=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function msg(s){$("message").textContent=s;}
+function load(){
+ try{
+  const v=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  root=v&&typeof v==="object"&&!Array.isArray(v)?v:{};
+ }catch(e){root={};}
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   ships:Array.isArray(raw.ships)?raw.ships:[],
+   nextId:num(raw.nextId,1),
+   securityLevel:num(raw.securityLevel,1,10),
+   approvedCount:num(raw.approvedCount),
+   incidentCount:num(raw.incidentCount),
+   history:Array.isArray(raw.history)?raw.history.slice(-50):[]
+  };
+ }
+ state.ships=state.ships.filter(s=>s&&typeof s==="object").map(s=>({
+  id:num(s.id,1),name:String(s.name||"船舶").slice(0,32),
+  type:SHIP_TYPES[s.type]?s.type:"cargo",
+  size:SIZES[s.size]?s.size:"small",
+  captain:String(s.captain||"未登録").slice(0,32),
+  status:s.status==="inside"?"inside":"outside",
+  approved:!!s.approved
+ }));
+ state.nextId=Math.max(state.nextId,...state.ships.map(s=>s.id+1),1);
+}
+function save(){
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){msg("保存に失敗しました。");}
+}
+function money(){return num(root.money);}
+function setMoney(v){root.money=num(v);}
+function budget(){return num(root.portSecurityBudget);}
+function setBudget(v){root.portSecurityBudget=num(v);}
+function cost(){return 100000*state.securityLevel;}
+function addHistory(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,50);
+}
+function register(){
+ const name=$("shipName").value.trim();
+ const captain=$("captain").value.trim()||"未登録";
+ const type=$("shipType").value;
+ const size=$("shipSize").value;
+ if(!name||!SHIP_TYPES[type]||!SIZES[size]){msg("船舶情報を確認してください。");return;}
+ const ship={id:state.nextId++,name,type,size,captain,status:"outside",approved:false};
+ state.ships.push(ship);
+ addHistory("船舶登録 #"+ship.id+" "+name);
+ save();render();msg("船舶を登録しました。");
+ $("shipName").value="";$("captain").value="";
+}
+function inspect(){
+ const id=num($("targetShip").value,1);
+ const ship=state.ships.find(s=>s.id===id);
+ if(!ship){msg("対象船舶を選択してください。");return;}
+ const action=$("actionType").value;
+ if(action==="arrival"){
+  if(ship.status==="inside"){msg("この船舶はすでに港内にいます。");return;}
+  const capacity=5+state.securityLevel*2;
+  const inside=state.ships.filter(s=>s.status==="inside").length;
+  if(inside>=capacity){msg("港内の受入枠が不足しています。");return;}
+  ship.status="inside";ship.approved=true;
+  state.approvedCount++;
+  addHistory("入港許可 #"+id+" "+ship.name);
+  save();render();msg("入港を許可しました。");
+ }else{
+  if(ship.status!=="inside"){msg("この船舶は港内にいません。");return;}
+  ship.status="outside";ship.approved=false;
+  addHistory("出港許可 #"+id+" "+ship.name);
+  save();render();msg("出港を許可しました。");
+ }
+}
+function upgrade(){
+ const price=cost();
+ if(state.securityLevel>=10){msg("警備レベルは最大です。");return;}
+ if(money()<price){msg("共通資金が不足しています。");return;}
+ setMoney(money()-price);
+ state.securityLevel++;
+ addHistory("港湾警備設備をレベル"+state.securityLevel+"へ強化");
+ save();render();msg("警備設備を強化しました。");
+}
+function render(){
+ $("shipCount").textContent=state.ships.length;
+ $("insideCount").textContent=state.ships.filter(s=>s.status==="inside").length;
+ $("securityLevel").textContent=state.securityLevel;
+ $("currentLevel").textContent=state.securityLevel;
+ $("approvedCount").textContent=state.approvedCount;
+ $("incidentCount").textContent=state.incidentCount;
+ $("budget").textContent=yen(budget());
+ $("upgradeCost").textContent=yen(cost());
+ $("nextLevel").textContent=Math.min(10,state.securityLevel+1);
+ $("upgradeBtn").disabled=state.securityLevel>=10||money()<cost();
+ const select=$("targetShip");
+ const previous=select.value;
+ select.replaceChildren();
+ for(const s of state.ships){
+  const op=document.createElement("option");
+  op.value=String(s.id);
+  op.textContent="#"+s.id+" "+s.name+"（"+(s.status==="inside"?"港内":"港外")+"）";
+  select.append(op);
+ }
+ if(state.ships.some(s=>String(s.id)===previous))select.value=previous;
+ $("inspectBtn").disabled=state.ships.length===0;
+ $("shipList").replaceChildren();
+ if(!state.ships.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="登録船舶はありません。";$("shipList").append(e);
+ }else{
+  for(const s of state.ships){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");title.textContent="#"+s.id+" "+s.name;
+   const detail=document.createElement("small");
+   detail.textContent=SHIP_TYPES[s.type]+"・"+SIZES[s.size]+"・船長："+s.captain;
+   info.append(title,detail);
+   const status=document.createElement("span");status.className="pill";
+   status.textContent=s.status==="inside"?"港内":"港外";
+   if(s.status==="outside")status.className="pill warn";
+   row.append(info,status);$("shipList").append(row);
+  }
+ }
+ $("history").replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="履歴はありません。";$("history").append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);$("history").append(row);
+  }
+ }
+}
+function reset(){
+ if(!confirm("V99の船舶・警備データだけを初期化します。よろしいですか？"))return;
+ state={ships:[],nextId:1,securityLevel:1,approvedCount:0,incidentCount:0,history:[]};
+ save();render();msg("V99データを初期化しました。他バージョンのデータは変更していません。");
+}
+$("registerBtn").addEventListener("click",register);
+$("inspectBtn").addEventListener("click",inspect);
+$("upgradeBtn").addEventListener("click",upgrade);
+$("refreshBtn").addEventListener("click",()=>{load();render();msg("表示を更新しました。");});
+$("resetBtn").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
