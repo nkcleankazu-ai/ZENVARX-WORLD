@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V104 — Cargo Contracts</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.warn{color:#e6b37d;border-color:#815c42}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.positive{color:var(--green)}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.stat strong{font-size:15px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V104</small>
+<h1>港湾貨物輸送・配送契約管理</h1>
+<p>輸送依頼・貨物予約・配送完了・報酬精算</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>契約総数</span><strong id="total">0</strong></div>
+<div class="stat"><span>受付中</span><strong id="open">0</strong></div>
+<div class="stat"><span>輸送中</span><strong id="active">0</strong></div>
+<div class="stat"><span>完了</span><strong id="completed">0</strong></div>
+<div class="stat"><span>獲得報酬</span><strong id="earned">¥0</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>新規輸送契約</h2>
+<div class="grid">
+<div><label for="contractName">契約名</label><input id="contractName" maxlength="40" placeholder="例：木材輸送契約"></div>
+<div><label for="cargoName">輸送貨物</label><input id="cargoName" maxlength="32" placeholder="例：木材"></div>
+<div><label for="origin">出発港</label><input id="origin" maxlength="32" placeholder="出発港"></div>
+<div><label for="destination">到着港</label><input id="destination" maxlength="32" placeholder="到着港"></div>
+<div><label for="quantity">輸送数量</label><input id="quantity" type="number" min="1" max="1000000" value="100"></div>
+<div><label for="reward">契約報酬</label><input id="reward" type="number" min="1" max="100000000" value="50000"></div>
+<div><label for="deadline">納期（ゲーム内日数）</label><input id="deadline" type="number" min="1" max="365" value="5"></div>
+<div><label for="difficulty">契約難易度</label><select id="difficulty"><option value="normal">通常</option><option value="hard">困難</option><option value="special">特別</option></select></div>
+</div>
+<div class="actions"><button id="create">輸送契約を受注</button></div>
+<p class="note">契約はV104内で管理します。V103の船舶積載貨物やV101の航海状態とは自動連動しません。</p>
+</section>
+
+<section class="panel">
+<h2>契約操作</h2>
+<div class="grid">
+<div><label for="contractSelect">対象契約</label><select id="contractSelect"></select></div>
+</div>
+<div class="actions">
+<button id="start">輸送開始</button>
+<button id="finish" class="secondary">配送完了・報酬受取</button>
+<button id="cancel" class="danger">契約取消</button>
+</div>
+<p class="note">輸送開始・配送完了は手動操作です。完了時に報酬が共通資金へ加算されます。</p>
+</section>
+
+<section class="panel">
+<h2>契約一覧</h2>
+<div id="contractList"></div>
+</section>
+
+<section class="panel">
+<h2>精算履歴</h2>
+<div id="history"></div>
+<div class="actions">
+<button class="secondary" id="export">CSVを書き出す</button>
+<button class="danger" id="reset">V104データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V104 · CARGO CONTRACT MANAGEMENT</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portCargoContractsV104";
+const $=id=>document.getElementById(id);
+let root={};
+let state={contracts:[],history:[],nextId:1,earned:0};
+const num=(v,min=0,max=1000000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const r=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return r&&typeof r==="object"&&!Array.isArray(r)?r:{};
+ }catch(e){return {};}
+}
+function load(){
+ root=readRoot();
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   contracts:Array.isArray(raw.contracts)?raw.contracts:[],
+   history:Array.isArray(raw.history)?raw.history:[],
+   nextId:num(raw.nextId,1),
+   earned:num(raw.earned)
+  };
+ }
+ state.contracts=state.contracts.filter(x=>x&&typeof x==="object").map(x=>({
+  id:num(x.id,1),
+  name:String(x.name||"輸送契約").slice(0,40),
+  cargo:String(x.cargo||"貨物").slice(0,32),
+  origin:String(x.origin||"").slice(0,32),
+  destination:String(x.destination||"").slice(0,32),
+  quantity:num(x.quantity),
+  reward:num(x.reward),
+  deadline:num(x.deadline),
+  difficulty:["normal","hard","special"].includes(x.difficulty)?x.difficulty:"normal",
+  status:["open","active","completed","cancelled"].includes(x.status)?x.status:"open",
+  created:String(x.created||"")
+ }));
+ state.history=state.history.filter(x=>x&&typeof x==="object").slice(0,100);
+ state.nextId=Math.max(state.nextId,...state.contracts.map(x=>x.id+1),1);
+}
+function save(){
+ root=readRoot();
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function money(){return num(readRoot().money);}
+function setMoney(value){
+ root=readRoot();
+ root.money=num(value);
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));return true;}
+ catch(e){say("共通資金の保存に失敗しました。");return false;}
+}
+function addHistory(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,100);
+}
+function create(){
+ const name=$("contractName").value.trim();
+ const cargo=$("cargoName").value.trim();
+ const origin=$("origin").value.trim();
+ const destination=$("destination").value.trim();
+ const quantity=num($("quantity").value,1,1000000);
+ const reward=num($("reward").value,1,100000000);
+ const deadline=num($("deadline").value,1,365);
+ if(!name||!cargo||!origin||!destination||origin===destination||quantity<1||reward<1||deadline<1){
+  say("契約内容を正しく入力してください。");return;
+ }
+ const c={
+  id:state.nextId++,name,cargo,origin,destination,quantity,reward,deadline,
+  difficulty:$("difficulty").value,status:"open",
+  created:new Date().toLocaleString("ja-JP")
+ };
+ state.contracts.unshift(c);
+ addHistory("契約受付 #"+c.id+" "+c.name);
+ if(!save()){state.contracts.shift();state.nextId--;state.history.shift();return;}
+ render();say("輸送契約を受注しました。");
+ $("contractName").value="";$("cargoName").value="";
+}
+function selected(){return state.contracts.find(x=>x.id===num($("contractSelect").value,1));}
+function start(){
+ const c=selected();
+ if(!c||c.status!=="open"){say("受付中の契約を選択してください。");return;}
+ c.status="active";addHistory("輸送開始 #"+c.id+" "+c.name);
+ if(!save()){c.status="open";state.history.shift();return;}
+ render();say("輸送を開始しました。");
+}
+function finish(){
+ const c=selected();
+ if(!c||c.status!=="active"){say("輸送中の契約を選択してください。");return;}
+ const oldMoney=money();
+ const oldEarned=state.earned;
+ c.status="completed";
+ state.earned=num(state.earned+c.reward);
+ addHistory("配送完了 #"+c.id+" 報酬 "+yen(c.reward));
+ if(!setMoney(oldMoney+c.reward)){
+  c.status="active";state.earned=oldEarned;state.history.shift();return;
+ }
+ render();say("配送完了。報酬 "+yen(c.reward)+" を共通資金に加算しました。");
+}
+function cancel(){
+ const c=selected();
+ if(!c||c.status!=="open"){say("取消できる受付中の契約を選択してください。");return;}
+ c.status="cancelled";addHistory("契約取消 #"+c.id+" "+c.name);
+ if(!save()){c.status="open";state.history.shift();return;}
+ render();say("契約を取り消しました。");
+}
+function render(){
+ const all=state.contracts;
+ $("total").textContent=all.length;
+ $("open").textContent=all.filter(x=>x.status==="open").length;
+ $("active").textContent=all.filter(x=>x.status==="active").length;
+ $("completed").textContent=all.filter(x=>x.status==="completed").length;
+ $("earned").textContent=yen(state.earned);
+ $("money").textContent=yen(money());
+ const select=$("contractSelect"),old=select.value;
+ select.replaceChildren();
+ for(const c of all.filter(x=>x.status==="open"||x.status==="active")){
+  const o=document.createElement("option");
+  o.value=String(c.id);
+  o.textContent="#"+c.id+" "+c.name+"（"+(c.status==="open"?"受付中":"輸送中")+"）";
+  select.append(o);
+ }
+ if(all.some(x=>String(x.id)===old&&(x.status==="open"||x.status==="active")))select.value=old;
+ $("start").disabled=!all.some(x=>x.status==="open");
+ $("finish").disabled=!all.some(x=>x.status==="active");
+ $("cancel").disabled=!all.some(x=>x.status==="open");
+ const list=$("contractList");list.replaceChildren();
+ if(!all.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="契約はありません。";list.append(e);
+ }else{
+  for(const c of all){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");title.textContent="#"+c.id+" "+c.name;
+   const detail=document.createElement("small");
+   detail.textContent=c.cargo+" "+c.quantity.toLocaleString("ja-JP")+" ・ "+c.origin+" → "+c.destination;
+   const extra=document.createElement("small");
+   extra.textContent="納期 "+c.deadline+"日 ・ 報酬 "+yen(c.reward)+" ・ "+c.created;
+   info.append(title,detail,extra);
+   const badge=document.createElement("span");badge.className="pill";
+   const labels={open:"受付中",active:"輸送中",completed:"完了",cancelled:"取消"};
+   badge.textContent=labels[c.status];
+   if(c.status==="open")badge.className="pill warn";
+   row.append(info,badge);list.append(row);
+  }
+ }
+ const hist=$("history");hist.replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="精算履歴はありません。";hist.append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);hist.append(row);
+  }
+ }
+}
+function exportCSV(){
+ const rows=[["ID","契約名","貨物","出発港","到着港","数量","報酬","納期","状態","登録日時"]];
+ const labels={open:"受付中",active:"輸送中",completed:"完了",cancelled:"取消"};
+ for(const c of state.contracts)rows.push([c.id,c.name,c.cargo,c.origin,c.destination,c.quantity,c.reward,c.deadline,labels[c.status],c.created]);
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v104_cargo_contracts.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V104の契約記録を初期化します。共通資金は変更しません。よろしいですか？"))return;
+ const old=state;
+ state={contracts:[],history:[],nextId:1,earned:0};
+ if(!save()){state=old;return;}
+ render();say("V104データを初期化しました。");
+}
+$("create").addEventListener("click",create);
+$("start").addEventListener("click",start);
+$("finish").addEventListener("click",finish);
+$("cancel").addEventListener("click",cancel);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
