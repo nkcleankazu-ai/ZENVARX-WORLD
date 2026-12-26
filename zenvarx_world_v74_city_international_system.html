@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V74 — International City System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+select{width:100%;background:#102033;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;margin:5px 0}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V74</b><span>INTERNATIONAL CITY SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>国際都市マップ</h3>
+<div id="map"></div>
+<p class="muted">国際交流センター・貿易港・大使館などを建設し、海外都市との交流と交易を発展させよう。</p>
+</div>
+<div class="panel">
+<h3>国際施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>国際都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>国際評価</small><strong id="rating">0</strong></div>
+<div class="stat"><small>友好都市</small><strong id="partners">0</strong></div>
+<div class="stat"><small>貿易収支</small><strong id="trade">0G</strong></div>
+<div class="stat"><small>累計収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>国際交流・交易</h3>
+<select id="country">
+<option value="0">🌏 東アジア連携圏</option>
+<option value="1">🌴 東南アジア連携圏</option>
+<option value="2">🌍 欧州連携圏</option>
+<option value="3">🌎 北米連携圏</option>
+<option value="4">🌏 オセアニア連携圏</option>
+</select>
+<div class="buttons">
+<button onclick="establishPartnership()">友好都市を提携</button>
+<button onclick="startTrade()">交易を開始</button>
+<button onclick="collectTrade()">交易収益を回収</button>
+<button onclick="holdExchange()">国際交流イベント</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">国際都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">国際都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ center:{name:"国際交流センター",icon:"🌐",cost:2400,capacity:8},
+ port:{name:"国際貿易港",icon:"⚓",cost:3200,capacity:12},
+ embassy:{name:"大使館",icon:"🏛️",cost:2600,capacity:8},
+ airport:{name:"国際空港",icon:"✈️",cost:4200,capacity:15},
+ market:{name:"国際商業市場",icon:"🏬",cost:2200,capacity:10},
+ culture:{name:"国際文化会館",icon:"🎭",cost:1800,capacity:7}
+};
+const REGIONS=[
+ {name:"東アジア連携圏",cost:400,trade:180,friend:5},
+ {name:"東南アジア連携圏",cost:350,trade:220,friend:6},
+ {name:"欧州連携圏",cost:600,trade:260,friend:4},
+ {name:"北米連携圏",cost:650,trade:300,friend:4},
+ {name:"オセアニア連携圏",cost:450,trade:200,friend:5}
+];
+let data={money:5000,day:1,international:{}};
+let selected=null,mode="select",message="国際都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.international&&typeof data.international==="object"?data.international:{};
+ data.international={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  partners:Array.isArray(o.partners)?o.partners.filter(p=>Number.isInteger(Number(p.region))&&REGIONS[Number(p.region)]).map(p=>({...p,region:Number(p.region)})):[],
+  routes:Array.isArray(o.routes)?o.routes.filter(r=>r&&REGIONS[r.region]&&n(r.days)>0).map(r=>({...r,days:Math.max(0,n(r.days)),income:Math.max(0,n(r.income))})):[],
+  rating:Math.max(0,Math.min(100,n(o.rating??25))),
+  tradeBalance:n(o.tradeBalance),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  pendingTrade:Math.max(0,n(o.pendingTrade)),
+  events:Math.max(0,n(o.events)),
+  lastTradeDay:Math.max(0,n(o.lastTradeDay)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}}
+ catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.international.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.realEstate&&data.realEstate.properties,data.investment&&data.investment.facilities,
+ data.insurance&&data.insurance.facilities,data.legal&&data.legal.facilities,
+ data.governance&&data.governance.facilities,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function capacity(){return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const i=data.international;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("rating").textContent=Math.floor(i.rating)+"/100";
+ $("partners").textContent=i.partners.length+"都市";
+ $("trade").textContent=Math.floor(i.tradeBalance)+"G";
+ $("income").textContent=Math.floor(i.totalIncome)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>国際業務能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"international_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=600*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("国際施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("国際施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function establishPartnership(){
+ const i=data.international,region=Number($("country").value),r=REGIONS[region];
+ if(i.partners.some(p=>p.region===region)){notify("この地域とはすでに友好提携しています。");return;}
+ if(active("center").length+active("embassy").length===0){notify("国際交流センターか大使館を稼働してください。");return;}
+ if(data.money<r.cost){notify("提携費用が足りません。");return;}
+ data.money-=r.cost;i.partners.push({region,name:r.name,day:data.day});
+ i.rating=Math.min(100,i.rating+r.friend);
+ save();render();notify(r.name+"との友好都市提携が成立しました。");
+}
+function startTrade(){
+ const i=data.international,region=Number($("country").value),r=REGIONS[region];
+ if(!i.partners.some(p=>p.region===region)){notify("先に友好都市提携を結んでください。");return;}
+ if(i.routes.some(v=>v.region===region)){notify("この地域との交易はすでに進行中です。");return;}
+ if(active("port").length+active("market").length+active("airport").length===0){notify("貿易港・市場・空港のいずれかを稼働してください。");return;}
+ const cost=r.cost;
+ if(data.money<cost){notify("交易開始費用が足りません。");return;}
+ data.money-=cost;
+ i.routes.push({region,days:3,income:r.trade+capacity()*5});
+ save();render();notify(r.name+"との交易を開始しました。3日後に収益を回収できます。");
+}
+function collectTrade(){
+ const i=data.international;
+ const ready=i.routes.filter(r=>r.days<=0);
+ if(!ready.length){notify("完了した交易案件がありません。");return;}
+ const amount=ready.reduce((s,r)=>s+r.income,0);
+ i.routes=i.routes.filter(r=>r.days>0);
+ i.pendingTrade=0;i.tradeBalance+=amount;i.totalIncome+=amount;
+ data.money+=amount;
+ save();render();notify("交易収益"+amount+"Gを回収しました。");
+}
+function holdExchange(){
+ const i=data.international,cost=250;
+ if(active("center").length+active("culture").length===0){notify("国際交流センターか国際文化会館を稼働してください。");return;}
+ if(data.money<cost){notify("イベント開催費用が足りません。");return;}
+ data.money-=cost;i.events++;i.rating=Math.min(100,i.rating+4);
+ i.totalIncome+=0;
+ save();render();notify("国際交流イベントを開催。国際評価が上がりました。");
+}
+function advanceDay(){
+ data.day++;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=18;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.5);
+ });
+ const i=data.international;
+ i.routes.forEach(r=>r.days=Math.max(0,r.days-1));
+ i.rating=Math.max(0,Math.min(100,i.rating+(i.partners.length?0.5:-0.5)));
+ data.money=Math.max(0,data.money-upkeep);
+ save();render();notify("1日経過。国際施設維持費："+upkeep+"G。交易完了："+i.routes.filter(r=>r.days===0).length+"件。");
+}
+function showReport(){
+ const i=data.international;
+ notify("【国際都市レポート】\n"+
+ "国際施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "国際業務能力："+capacity()+"\n友好都市："+i.partners.length+"都市\n"+
+ "進行中・完了交易："+i.routes.length+"件\n国際評価："+Math.floor(i.rating)+"/100\n"+
+ "貿易収支："+Math.floor(i.tradeBalance)+"G\n累計収益："+Math.floor(i.totalIncome)+"G\n"+
+ "国際交流イベント："+i.events+"回");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
