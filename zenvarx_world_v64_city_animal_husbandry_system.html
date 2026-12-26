@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V64 — Animal Husbandry System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V64</b><span>ANIMAL HUSBANDRY SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>畜産・牧場マップ</h3>
+<div id="map"></div>
+<p class="muted">牧場を建設して動物を育て、牛乳・卵・肉などの畜産物を生産しよう。</p>
+</div>
+<div class="panel">
+<h3>畜産施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>畜産都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>飼育頭数</small><strong id="animals">0頭</strong></div>
+<div class="stat"><small>畜産在庫</small><strong id="stock">0</strong></div>
+<div class="stat"><small>生産能力</small><strong id="production">0</strong></div>
+<div class="stat"><small>畜産収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">飼育を開始</button>
+<button class="wide" onclick="closeSelected()">飼育を停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>畜産管理</h3>
+<div class="buttons">
+<button onclick="buyAnimals()">家畜を導入</button>
+<button onclick="feedAnimals()">飼料を与える</button>
+<button onclick="collectProducts()">畜産物を回収</button>
+<button onclick="sellProducts()">畜産物を販売</button>
+<button class="wide" onclick="showReport()">畜産都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">畜産都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ cattle:{name:"酪農牧場",icon:"🐄",cost:1300,capacity:20,output:25,price:12},
+ poultry:{name:"養鶏場",icon:"🐔",cost:800,capacity:40,output:40,price:8},
+ pig:{name:"養豚場",icon:"🐖",cost:1000,capacity:25,output:30,price:11},
+ sheep:{name:"羊牧場",icon:"🐑",cost:900,capacity:30,output:25,price:10},
+ dairy:{name:"乳製品加工場",icon:"🥛",cost:1200,capacity:0,output:0,price:0},
+ feed:{name:"飼料工場",icon:"🌽",cost:1100,capacity:0,output:0,price:0}
+};
+let data={money:5000,day:1,animalHusbandry:{}};
+let selected=null,mode="select",message="畜産都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.animalHusbandry&&typeof data.animalHusbandry==="object"?data.animalHusbandry:{};
+ data.animalHusbandry={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open,animals:Math.max(0,n(f.animals)),fed:!!f.fed})):[],
+  stock:Math.max(0,n(o.stock)),
+  feed:Math.max(0,n(o.feed)),
+  totalAnimals:Math.max(0,n(o.totalAnimals)),
+  totalProduced:Math.max(0,n(o.totalProduced)),
+  totalSold:Math.max(0,n(o.totalSold)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome)),
+  lastProduction:Math.max(0,n(o.lastProduction))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.animalHusbandry.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.communications&&data.communications.facilities,data.internetService&&data.internetService.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const h=data.animalHusbandry;
+ let animals=0,production=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type],condition=Math.max(0,n(f.condition))/100,level=Math.max(1,n(f.level));
+  if(f.open&&t.capacity>0){
+   animals+=f.animals;
+   if(f.fed)production+=t.output*level*condition*Math.min(1,f.animals/Math.max(1,t.capacity*level));
+  }
+ });
+ h.totalAnimals=animals;
+ return {animals,production:Math.floor(production)};
+}
+function render(){
+ const c=calculate();$("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));$("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("animals").textContent=c.animals+"頭";
+ $("stock").textContent=data.animalHusbandry.stock;
+ $("production").textContent=c.production;
+ $("income").textContent=data.animalHusbandry.lastIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>飼育数："+f.animals+"頭"+(t.capacity>0?" / "+t.capacity*f.level+"頭":"");
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"animal_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false,animals:0,fed:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=450*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("畜産施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働開始しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(!f.open){notify("すでに停止中です。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function buyAnimals(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f||TYPES[f.type].capacity<=0){notify("家畜を導入する牧場を選択してください。");return;}
+ const capacity=TYPES[f.type].capacity*f.level;
+ const amount=Math.min(5,capacity-f.animals);
+ if(amount<=0){notify("飼育枠がいっぱいです。");return;}
+ const cost=amount*50;
+ if(data.money<cost){notify("家畜の購入費用が足りません。");return;}
+ data.money-=cost;f.animals+=amount;save();render();notify("家畜を"+amount+"頭導入しました。");
+}
+function feedAnimals(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f||TYPES[f.type].capacity<=0){notify("飼料を与える牧場を選択してください。");return;}
+ if(f.animals<=0){notify("家畜がいません。");return;}
+ const cost=Math.ceil(f.animals*5);
+ if(data.money<cost){notify("飼料購入費用が足りません。");return;}
+ data.money-=cost;f.fed=true;data.animalHusbandry.feed+=f.animals;
+ save();render();notify(f.animals+"頭分の飼料を与えました。");
+}
+function collectProducts(){
+ const c=calculate(),h=data.animalHusbandry;
+ if(c.production<=0){notify("生産できる家畜がいません。稼働・給餌を確認してください。");return;}
+ h.stock+=c.production;h.totalProduced+=c.production;h.lastProduction=c.production;
+ facilities().forEach(f=>{if(TYPES[f.type].capacity>0)f.fed=false;});
+ save();render();notify("畜産物を"+c.production+"個回収しました。");
+}
+function sellProducts(){
+ const h=data.animalHusbandry,amount=Math.min(50,h.stock);
+ if(amount<=0){notify("販売できる畜産物がありません。");return;}
+ const revenue=amount*10;h.stock-=amount;h.totalSold+=amount;
+ h.totalIncome+=revenue;h.lastIncome=revenue;data.money+=revenue;
+ save();render();notify(amount+"個を販売し、"+revenue+"Gを獲得しました。");
+}
+function advanceDay(){
+ const h=data.animalHusbandry;data.day++;
+ facilities().forEach(f=>{
+  f.condition=Math.max(0,f.condition-(f.open?2:1));
+  if(TYPES[f.type].capacity>0&&f.open&&f.fed)f.fed=false;
+ });
+ const upkeep=facilities().filter(f=>f.open).length*15;
+ data.money=Math.max(0,data.money-upkeep);
+ h.lastIncome=0;
+ save();render();notify("1日経過。飼育状況を確認して再び給餌してください。維持費："+upkeep+"G。");
+}
+function showReport(){
+ const h=data.animalHusbandry,c=calculate();
+ notify("【畜産都市レポート】\n"+
+ "畜産施設："+facilities().length+"件\n稼働施設："+facilities().filter(f=>f.open).length+"件\n"+
+ "飼育頭数："+c.animals+"頭\n生産能力："+c.production+"個\n飼料在庫："+h.feed+
+ "\n畜産物在庫："+h.stock+"\n累計生産："+h.totalProduced+"個\n累計販売："+h.totalSold+
+ "個\n累計収益："+h.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
