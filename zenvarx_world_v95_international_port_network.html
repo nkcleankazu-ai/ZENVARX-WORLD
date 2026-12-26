@@ -1,0 +1,567 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V95 — International Port Network</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px;overflow-wrap:anywhere}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%;font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff}
+button{font:inherit;border:0;border-radius:8px;padding:11px;background:#24699b;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+button:disabled{opacity:.4;cursor:not-allowed}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px}
+.route{background:#102035;border:1px solid #344b63;border-radius:10px;padding:12px;margin:9px 0}
+.routehead{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:190px;overflow:auto;white-space:pre-line}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V95</h1>
+<p>INTERNATIONAL PORT NETWORK — 国際港湾ネットワーク管理</p>
+</header>
+
+<main>
+<section class="panel">
+<h2>国際物流ネットワーク</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>登録港湾数</small><strong id="portCount">0</strong></div>
+<div class="stat"><small>接続航路数</small><strong id="routeCount">0</strong></div>
+<div class="stat"><small>輸送契約数</small><strong id="contractCount">0</strong></div>
+<div class="stat"><small>累計航路収益</small><strong id="revenue">0 G</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾ネットワーク一覧</h2>
+<div id="ports"></div>
+</section>
+
+<section class="panel">
+<h2>新しい港湾を登録</h2>
+<label for="portName">港湾名</label>
+<input id="portName" maxlength="30" placeholder="例：サンライズ港">
+<label for="portRegion">地域</label>
+<select id="portRegion">
+<option value="asia">アジア</option>
+<option value="europe">ヨーロッパ</option>
+<option value="america">北アメリカ</option>
+<option value="south">南アメリカ</option>
+<option value="africa">アフリカ</option>
+<option value="oceania">オセアニア</option>
+</select>
+<div class="controls"><button id="addPort">港湾を登録する</button></div>
+<p class="muted">初期登録港は2か所。追加登録には港湾開発費が必要です。</p>
+</section>
+
+<section class="panel">
+<h2>航路の新規接続</h2>
+<label for="origin">出発港</label>
+<select id="origin"></select>
+<label for="destination">到着港</label>
+<select id="destination"></select>
+<label for="distance">航路距離</label>
+<select id="distance">
+<option value="short">短距離</option>
+<option value="medium">中距離</option>
+<option value="long">長距離</option>
+</select>
+<div class="item"><div><b>航路接続費</b><small>距離に応じた開設費用</small></div><strong id="routeCost">10,000 G</strong></div>
+<div class="controls"><button id="addRoute">航路を開設する</button></div>
+</section>
+
+<section class="panel">
+<h2>運航航路一覧</h2>
+<div id="routes"></div>
+</section>
+
+<section class="panel">
+<h2>輸送契約の作成</h2>
+<label for="contractRoute">対象航路</label>
+<select id="contractRoute"></select>
+<label for="contractCargo">輸送貨物</label>
+<select id="contractCargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="contractQuantity">輸送数量</label>
+<input id="contractQuantity" type="number" min="1" value="20">
+<div class="item"><div><b>契約報酬見込み</b><small>距離と数量から計算</small></div><strong id="contractReward">0 G</strong></div>
+<div class="controls"><button id="createContract">輸送契約を作成</button></div>
+<p class="muted">契約作成時に貨物を確保します。契約完了時に報酬を受け取ります。</p>
+</section>
+
+<section class="panel">
+<h2>輸送契約・運航管理</h2>
+<div id="contracts"></div>
+</section>
+
+<section class="panel">
+<h2>経営実績</h2>
+<div class="stats">
+<div class="stat"><small>完了契約数</small><strong id="completed">0</strong></div>
+<div class="stat"><small>輸送貨物数量</small><strong id="cargoTotal">0</strong></div>
+<div class="stat"><small>航路開設投資</small><strong id="routeInvestment">0 G</strong></div>
+<div class="stat"><small>港湾開発投資</small><strong id="portInvestment">0 G</strong></div>
+</div>
+<div class="controls"><button id="advance" class="secondary">1日経過させる</button></div>
+</section>
+
+<section class="panel">
+<h2>管理操作</h2>
+<div class="controls">
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V95データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>国際物流記録</h2>
+<div id="logs" class="log"></div>
+</section>
+</main>
+
+<footer>ZENVARX WORLD V95 · INTERNATIONAL PORT NETWORK</footer>
+
+<script>
+"use strict";
+
+const ROOT_KEY="zenvarx-continent-v2";
+const MODULE_KEY="internationalPortNetworkV95";
+
+const regions={
+ asia:"アジア",
+ europe:"ヨーロッパ",
+ america:"北アメリカ",
+ south:"南アメリカ",
+ africa:"アフリカ",
+ oceania:"オセアニア"
+};
+
+const distances={
+ short:{name:"短距離",cost:10000,reward:1},
+ medium:{name:"中距離",cost:25000,reward:1.5},
+ long:{name:"長距離",cost:50000,reward:2.2}
+};
+
+const goods={
+ wood:{name:"木材",price:35},
+ stone:{name:"石材",price:30},
+ metal:{name:"金属",price:75},
+ food:{name:"食料",price:22},
+ energy:{name:"エネルギー",price:90}
+};
+
+function loadRoot(){
+ try{
+  const data=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return data&&typeof data==="object"?data:{};
+ }catch(e){return {}}
+}
+
+let root=loadRoot();
+if(!root.inventory||typeof root.inventory!=="object")root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function createState(){
+ return {
+  nextPortId:3,
+  nextRouteId:1,
+  nextContractId:1,
+  ports:[
+   {id:1,name:"ゼンヴァークス中央港",region:"asia"},
+   {id:2,name:"オーシャンゲート港",region:"europe"}
+  ],
+  routes:[],
+  contracts:[],
+  completed:0,
+  cargoTotal:0,
+  revenue:0,
+  routeInvestment:0,
+  portInvestment:0,
+  logs:["V95国際港湾ネットワークを開設しました。"]
+ };
+}
+
+let state=root[MODULE_KEY]&&typeof root[MODULE_KEY]==="object"
+ ?root[MODULE_KEY]:createState();
+
+function num(v){return Math.max(0,Math.floor(Number(v)||0))}
+function money(v){return num(v).toLocaleString("ja-JP")+" G"}
+function setMoney(v){root.money=num(v)}
+function log(message){
+ state.logs.unshift("DAY "+num(root.day)+"： "+message);
+ state.logs=state.logs.slice(0,60);
+}
+function save(){
+ root[MODULE_KEY]=state;
+ try{
+  localStorage.setItem(ROOT_KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。");
+  return false;
+ }
+}
+function port(id){
+ return state.ports.find(p=>p.id===Number(id));
+}
+function route(id){
+ return state.routes.find(r=>r.id===Number(id));
+}
+function getDistance(key){
+ return distances[key]||distances.short;
+}
+function routeReward(r,qty,key){
+ const cargo=goods[key];
+ if(!cargo||!r)return 0;
+ return Math.round(qty*cargo.price*getDistance(r.distance).reward);
+}
+function getWarehouse(){
+ const v92=root.portLogisticsWarehouseV92;
+ if(v92&&v92.stock&&typeof v92.stock==="object")return v92.stock;
+ return root.inventory;
+}
+function warehouseCapacity(){
+ const v92=root.portLogisticsWarehouseV92;
+ if(v92&&Number.isFinite(Number(v92.level))){
+  return Math.max(500,num(v92.level)*500);
+ }
+ return Infinity;
+}
+function warehouseUsed(){
+ const stock=getWarehouse();
+ return Object.keys(goods).reduce((sum,k)=>sum+num(stock[k]),0);
+}
+function warehouseFree(){
+ return Math.max(0,warehouseCapacity()-warehouseUsed());
+}
+function getPortName(id){
+ const p=port(id);
+ return p?p.name:"不明な港";
+}
+function uniqueRoute(a,b){
+ return state.routes.some(r=>
+  (r.from===a&&r.to===b)||(r.from===b&&r.to===a)
+ );
+}
+function selectOptions(id,items,placeholder){
+ const el=document.getElementById(id);
+ const previous=el.value;
+ el.replaceChildren();
+ if(!items.length){
+  const option=document.createElement("option");
+  option.value="";
+  option.textContent=placeholder;
+  el.append(option);
+  return;
+ }
+ items.forEach(item=>{
+  const option=document.createElement("option");
+  option.value=String(item.id);
+  option.textContent=item.label;
+  el.append(option);
+ });
+ if(items.some(item=>String(item.id)===previous))el.value=previous;
+}
+function updateDistanceCost(){
+ const key=document.getElementById("distance").value;
+ document.getElementById("routeCost").textContent=money(getDistance(key).cost);
+}
+function updateReward(){
+ const r=route(document.getElementById("contractRoute").value);
+ const key=document.getElementById("contractCargo").value;
+ const qty=num(document.getElementById("contractQuantity").value);
+ document.getElementById("contractReward").textContent=
+  r?money(routeReward(r,qty,key)):"0 G";
+}
+function renderPorts(){
+ const container=document.getElementById("ports");
+ container.replaceChildren();
+ state.ports.forEach(p=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("div");
+  const name=document.createElement("b");
+  name.textContent=p.name;
+  const sub=document.createElement("small");
+  sub.textContent=regions[p.region]||"地域未設定";
+  left.append(name,sub);
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent="登録済み";
+  row.append(left,tag);
+  container.append(row);
+ });
+}
+function renderRoutes(){
+ const container=document.getElementById("routes");
+ container.replaceChildren();
+ if(!state.routes.length){
+  const p=document.createElement("p");
+  p.className="muted";
+  p.textContent="まだ航路がありません。港湾を接続してください。";
+  container.append(p);
+  return;
+ }
+ state.routes.forEach(r=>{
+  const box=document.createElement("div");
+  box.className="route";
+  const head=document.createElement("div");
+  head.className="routehead";
+  const title=document.createElement("b");
+  title.textContent=getPortName(r.from)+" ⇄ "+getPortName(r.to);
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent=getDistance(r.distance).name;
+  head.append(title,tag);
+  const info=document.createElement("p");
+  info.className="muted";
+  info.textContent="航路開設費 "+money(r.cost)+"・契約 "+state.contracts.filter(c=>c.routeId===r.id).length+"件";
+  box.append(head,info);
+  container.append(box);
+ });
+}
+function renderContracts(){
+ const container=document.getElementById("contracts");
+ container.replaceChildren();
+ if(!state.contracts.length){
+  const p=document.createElement("p");
+  p.className="muted";
+  p.textContent="輸送契約はありません。";
+  container.append(p);
+  return;
+ }
+ state.contracts.forEach(c=>{
+  const box=document.createElement("div");
+  box.className="route";
+  const head=document.createElement("div");
+  head.className="routehead";
+  const title=document.createElement("b");
+  title.textContent="契約 #"+c.id+" — "+(goods[c.cargo]?.name||"貨物");
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent=c.status==="completed"?"完了":c.status==="inTransit"?"輸送中":"待機中";
+  head.append(title,tag);
+  const info=document.createElement("p");
+  info.className="muted";
+  info.textContent=getPortName(c.from)+" → "+getPortName(c.to)+"\n数量 "+c.quantity+"個・報酬 "+money(c.reward);
+  box.append(head,info);
+  if(c.status==="ready"){
+   const button=document.createElement("button");
+   button.textContent="輸送を開始する";
+   button.addEventListener("click",()=>startContract(c.id));
+   box.append(button);
+  }else if(c.status==="inTransit"){
+   const button=document.createElement("button");
+   button.textContent="輸送を完了する";
+   button.addEventListener("click",()=>completeContract(c.id));
+   box.append(button);
+  }
+  container.append(box);
+ });
+}
+function render(){
+ document.getElementById("money").textContent=money(root.money);
+ document.getElementById("day").textContent=num(root.day);
+ document.getElementById("portCount").textContent=state.ports.length;
+ document.getElementById("routeCount").textContent=state.routes.length;
+ document.getElementById("contractCount").textContent=state.contracts.length;
+ document.getElementById("revenue").textContent=money(state.revenue);
+ document.getElementById("completed").textContent=state.completed;
+ document.getElementById("cargoTotal").textContent=state.cargoTotal;
+ document.getElementById("routeInvestment").textContent=money(state.routeInvestment);
+ document.getElementById("portInvestment").textContent=money(state.portInvestment);
+
+ selectOptions("origin",state.ports.map(p=>({id:p.id,label:p.name})),"港湾がありません");
+ selectOptions("destination",state.ports.map(p=>({id:p.id,label:p.name})),"港湾がありません");
+ selectOptions("contractRoute",state.routes.map(r=>({
+  id:r.id,
+  label:getPortName(r.from)+" → "+getPortName(r.to)
+ })),"航路がありません");
+
+ document.getElementById("addPort").disabled=state.ports.length>=12;
+ document.getElementById("addRoute").disabled=state.ports.length<2;
+ document.getElementById("createContract").disabled=!state.routes.length;
+
+ renderPorts();
+ renderRoutes();
+ renderContracts();
+ updateDistanceCost();
+ updateReward();
+ document.getElementById("logs").textContent=state.logs.join("\n");
+}
+function addPort(){
+ const name=document.getElementById("portName").value.trim();
+ const region=document.getElementById("portRegion").value;
+ if(!name){alert("港湾名を入力してください。");return}
+ if(!regions[region])return;
+ if(state.ports.length>=12){alert("登録できる港湾は最大12か所です。");return}
+ if(state.ports.some(p=>p.name.toLowerCase()===name.toLowerCase())){
+  alert("同じ名前の港湾が登録されています。");
+  return;
+ }
+ const cost=30000+state.ports.length*10000;
+ if(num(root.money)<cost){alert("港湾開発費が不足しています。必要額："+money(cost));return}
+ setMoney(num(root.money)-cost);
+ const id=state.nextPortId++;
+ state.ports.push({id,name:name.slice(0,30),region});
+ state.portInvestment+=cost;
+ log(name+"をネットワークに登録しました。開発費 "+money(cost));
+ document.getElementById("portName").value="";
+ save();
+ render();
+}
+function addRoute(){
+ const from=Number(document.getElementById("origin").value);
+ const to=Number(document.getElementById("destination").value);
+ const distance=document.getElementById("distance").value;
+ if(!port(from)||!port(to)){alert("出発港と到着港を選択してください。");return}
+ if(from===to){alert("同じ港同士は接続できません。");return}
+ if(!distances[distance])return;
+ if(uniqueRoute(from,to)){alert("この2港はすでに接続されています。");return}
+ const cost=distances[distance].cost;
+ if(num(root.money)<cost){alert("航路開設費が不足しています。必要額："+money(cost));return}
+ setMoney(num(root.money)-cost);
+ state.routes.push({
+  id:state.nextRouteId++,
+  from,to,distance,cost
+ });
+ state.routeInvestment+=cost;
+ log(getPortName(from)+"と"+getPortName(to)+"を接続しました。");
+ save();
+ render();
+}
+function createContract(){
+ const r=route(document.getElementById("contractRoute").value);
+ const cargo=document.getElementById("contractCargo").value;
+ const qty=num(document.getElementById("contractQuantity").value);
+ if(!r||!goods[cargo]){alert("有効な航路と貨物を選択してください。");return}
+ if(qty<1){alert("数量を1以上にしてください。");return}
+ const stock=getWarehouse();
+ if(num(stock[cargo])<qty){alert("倉庫在庫が不足しています。保有数："+num(stock[cargo]));return}
+ const reward=routeReward(r,qty,cargo);
+ stock[cargo]=num(stock[cargo])-qty;
+ state.contracts.push({
+  id:state.nextContractId++,
+  routeId:r.id,
+  from:r.from,
+  to:r.to,
+  cargo,
+  quantity:qty,
+  reward,
+  status:"ready",
+  createdDay:num(root.day)
+ });
+ log(goods[cargo].name+" "+qty+"個の輸送契約を作成しました。");
+ save();
+ render();
+}
+function startContract(id){
+ const c=state.contracts.find(item=>item.id===id);
+ if(!c||c.status!=="ready")return;
+ c.status="inTransit";
+ c.startedDay=num(root.day);
+ log("契約 #"+c.id+" の輸送を開始しました。");
+ save();
+ render();
+}
+function completeContract(id){
+ const c=state.contracts.find(item=>item.id===id);
+ if(!c||c.status!=="inTransit")return;
+ if(!port(c.to)){alert("到着港が見つかりません。");return}
+ setMoney(num(root.money)+c.reward);
+ c.status="completed";
+ c.completedDay=num(root.day);
+ state.completed++;
+ state.cargoTotal+=c.quantity;
+ state.revenue+=c.reward;
+ log("契約 #"+c.id+" が完了。輸送報酬 "+money(c.reward)+" を受け取りました。");
+ save();
+ render();
+}
+function advanceDay(){
+ if(!confirm("1日経過させますか？"))return;
+ root.day=num(root.day)+1;
+ log("ネットワーク運営日を1日進めました。");
+ save();
+ render();
+}
+document.getElementById("addPort").addEventListener("click",addPort);
+document.getElementById("addRoute").addEventListener("click",addRoute);
+document.getElementById("createContract").addEventListener("click",createContract);
+document.getElementById("advance").addEventListener("click",advanceDay);
+document.getElementById("distance").addEventListener("change",updateDistanceCost);
+document.getElementById("contractRoute").addEventListener("change",updateReward);
+document.getElementById("contractCargo").addEventListener("change",updateReward);
+document.getElementById("contractQuantity").addEventListener("input",updateReward);
+
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V95のネットワークデータを保存しました。");
+});
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V95の国際港湾ネットワークだけを初期化します。V92〜V94、共通在庫、所持金は維持されます。よろしいですか？"))return;
+ state=createState();
+ save();
+ render();
+});
+
+function repairState(){
+ if(!Number.isInteger(Number(state.nextPortId)))state.nextPortId=3;
+ if(!Number.isInteger(Number(state.nextRouteId)))state.nextRouteId=1;
+ if(!Number.isInteger(Number(state.nextContractId)))state.nextContractId=1;
+ if(!Array.isArray(state.ports))state.ports=[];
+ if(!Array.isArray(state.routes))state.routes=[];
+ if(!Array.isArray(state.contracts))state.contracts=[];
+ if(!Array.isArray(state.logs))state.logs=[];
+ state.ports=state.ports.filter(p=>p&&Number.isInteger(Number(p.id))&&regions[p.region]&&typeof p.name==="string");
+ state.routes=state.routes.filter(r=>
+  r&&Number.isInteger(Number(r.id))&&
+  state.ports.some(p=>p.id===r.from)&&
+  state.ports.some(p=>p.id===r.to)&&
+  r.from!==r.to&&distances[r.distance]
+ );
+ state.contracts=state.contracts.filter(c=>
+  c&&Number.isInteger(Number(c.id))&&
+  goods[c.cargo]&&
+  state.routes.some(r=>r.id===c.routeId)&&
+  ["ready","inTransit","completed"].includes(c.status)
+ );
+ ["completed","cargoTotal","revenue","routeInvestment","portInvestment"].forEach(k=>{
+  state[k]=num(state[k]);
+ });
+}
+repairState();
+render();
+</script>
+</body>
+</html>
