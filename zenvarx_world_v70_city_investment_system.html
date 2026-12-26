@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V70 — City Investment System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V70</b><span>CITY INVESTMENT SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>投資都市マップ</h3>
+<div id="map"></div>
+<p class="muted">投資会社・証券取引所・ファンド運用施設を建設し、都市の企業や事業へ投資しよう。</p>
+</div>
+<div class="panel">
+<h3>投資施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>投資都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>投資残高</small><strong id="balance">0G</strong></div>
+<div class="stat"><small>保有案件</small><strong id="holdings">0件</strong></div>
+<div class="stat"><small>運用評価額</small><strong id="value">0G</strong></div>
+<div class="stat"><small>累計利益</small><strong id="profit">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">施設を稼働</button>
+<button class="wide" onclick="closeSelected()">施設を停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>投資・資産運用</h3>
+<div class="buttons">
+<button onclick="createInvestment()">投資案件を購入</button>
+<button onclick="sellInvestment()">投資案件を売却</button>
+<button onclick="collectReturn()">運用利益を回収</button>
+<button onclick="researchMarket()">市場調査</button>
+<button class="wide" onclick="showReport()">投資都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">投資都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ company:{name:"投資会社",icon:"🏦",cost:2200,capacity:3},
+ exchange:{name:"証券取引所",icon:"📈",cost:3000,capacity:5},
+ fund:{name:"ファンド運用会社",icon:"💼",cost:2600,capacity:4},
+ research:{name:"市場調査センター",icon:"🔍",cost:1800,capacity:2},
+ venture:{name:"ベンチャー支援施設",icon:"🚀",cost:2400,capacity:3},
+ insurance:{name:"投資リスク管理所",icon:"🛡️",cost:2000,capacity:2}
+};
+const ASSETS=[
+ {name:"住宅開発事業",base:500,rate:.04,risk:.12},
+ {name:"商業開発事業",base:800,rate:.06,risk:.18},
+ {name:"農業支援事業",base:400,rate:.05,risk:.10},
+ {name:"再生エネルギー事業",base:1000,rate:.07,risk:.20},
+ {name:"交通インフラ事業",base:1200,rate:.08,risk:.24},
+ {name:"地域企業支援事業",base:600,rate:.055,risk:.14}
+];
+let data={money:5000,day:1,investment:{}};
+let selected=null,mode="select",message="投資都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.investment&&typeof data.investment==="object"?data.investment:{};
+ data.investment={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  holdings:Array.isArray(o.holdings)?o.holdings.filter(h=>h&&ASSETS[h.asset]&&n(h.amount)>0).map(h=>({...h,amount:Math.max(0,n(h.amount)),value:Math.max(0,n(h.value)),purchaseDay:Math.max(1,n(h.purchaseDay)||1)})):[],
+  balance:Math.max(0,n(o.balance)),
+  totalProfit:n(o.totalProfit),
+  lastReturn:Math.max(0,n(o.lastReturn)),
+  marketResearch:Math.max(0,n(o.marketResearch)),
+  level:Math.max(1,n(o.level)||1),
+  returnCollectedDay:Math.max(0,n(o.returnCollectedDay))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.investment.facilities;}
+function holdings(){return data.investment.holdings;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.realEstate&&data.realEstate.properties,data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function active(type){
+ return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));
+}
+function investmentCapacity(){
+ const i=data.investment;
+ return active("company").reduce((s,f)=>s+TYPES.company.capacity*f.level,0)+
+ active("exchange").reduce((s,f)=>s+TYPES.exchange.capacity*f.level,0)+
+ active("fund").reduce((s,f)=>s+TYPES.fund.capacity*f.level,0)+
+ active("venture").reduce((s,f)=>s+TYPES.venture.capacity*f.level,0)+
+ Math.min(20,i.marketResearch);
+}
+function portfolioValue(){
+ return holdings().reduce((s,h)=>s+h.value,0);
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ const i=data.investment;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("balance").textContent=Math.floor(i.balance)+"G";
+ $("holdings").textContent=holdings().length+"件";
+ $("value").textContent=Math.floor(portfolioValue())+"G";
+ $("profit").textContent=Math.floor(i.totalProfit)+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"investment_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();
+ notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=600*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("投資施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function createInvestment(){
+ const i=data.investment,capacity=investmentCapacity();
+ if(capacity<=holdings().length){notify("投資枠が不足しています。投資施設を強化してください。");return;}
+ const assetIndex=Math.floor(Math.random()*ASSETS.length),asset=ASSETS[assetIndex];
+ const cost=asset.base;
+ if(data.money<cost){notify("投資資金が足りません。");return;}
+ data.money-=cost;i.balance+=cost;
+ const researchBonus=Math.min(.03,i.marketResearch*.001);
+ const volatility=(Math.random()-.5)*asset.risk*2;
+ const value=Math.max(1,Math.round(cost*(1+volatility+researchBonus)));
+ holdings().push({id:"holding_"+Date.now()+"_"+Math.floor(Math.random()*9999),asset:assetIndex,name:asset.name,amount:cost,value,purchaseDay:data.day,rate:asset.rate});
+ save();render();notify(asset.name+"に"+cost+"G投資しました。評価額："+value+"G。");
+}
+function sellInvestment(){
+ const i=data.investment,h=holdings()[0];
+ if(!h){notify("売却できる投資案件がありません。");return;}
+ const value=Math.max(0,Math.floor(h.value));
+ data.money+=value;i.balance=Math.max(0,i.balance-h.amount);
+ const profit=value-h.amount;i.totalProfit+=profit;
+ i.holdings=holdings().filter(v=>v.id!==h.id);
+ save();render();notify(h.name+"を"+value+"Gで売却。損益："+(profit>=0?"+":"")+profit+"G。");
+}
+function collectReturn(){
+ const i=data.investment;
+ if(i.returnCollectedDay===data.day){notify("本日の運用利益は回収済みです。");return;}
+ if(!holdings().length){notify("保有中の投資案件がありません。");return;}
+ let total=0;
+ holdings().forEach(h=>{
+  const asset=ASSETS[h.asset],rate=n(h.rate)||asset.rate;
+  total+=Math.floor(h.value*rate/10);
+ });
+ if(total<=0){notify("回収できる利益がありません。");return;}
+ data.money+=total;i.totalProfit+=total;i.lastReturn=total;i.returnCollectedDay=data.day;
+ save();render();notify("運用利益"+total+"Gを回収しました。");
+}
+function researchMarket(){
+ const i=data.investment,cost=500;
+ if(data.money<cost){notify("市場調査費用が足りません。");return;}
+ if(i.marketResearch>=30){notify("市場調査レベルは最大です。");return;}
+ data.money-=cost;i.marketResearch+=5;
+ save();render();notify("市場調査を実施。投資枠と評価にボーナスが加わりました。");
+}
+function advanceDay(){
+ data.day++;
+ let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=20;f.condition=Math.max(0,f.condition-2);}
+  else f.condition=Math.max(0,f.condition-1);
+ });
+ holdings().forEach(h=>{
+  const asset=ASSETS[h.asset];
+  const change=(Math.random()-.45)*asset.risk;
+  h.value=Math.max(1,Math.round(h.value*(1+change)));
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ data.investment.lastReturn=0;
+ save();render();notify("1日経過。施設維持費："+upkeep+"G。投資評価額が更新されました。");
+}
+function showReport(){
+ const i=data.investment;
+ notify("【投資都市レポート】\n"+
+ "投資施設："+facilities().length+"件\n稼働施設："+active().length+"件\n"+
+ "投資枠："+investmentCapacity()+"件\n保有案件："+holdings().length+"件\n"+
+ "投資残高："+Math.floor(i.balance)+"G\n運用評価額："+Math.floor(portfolioValue())+"G\n"+
+ "累計損益："+Math.floor(i.totalProfit)+"G\n市場調査："+i.marketResearch);
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
