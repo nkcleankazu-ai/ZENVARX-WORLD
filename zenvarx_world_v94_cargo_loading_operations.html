@@ -1,0 +1,534 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V94 — Cargo Loading Operations</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px;min-width:0}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px;overflow-wrap:anywhere}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%;font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff}
+button{font:inherit;border:0;border-radius:8px;padding:11px;background:#24699b;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+button:disabled{opacity:.4;cursor:not-allowed}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px;white-space:nowrap}
+.ship{background:#102035;border:1px solid #344b63;border-radius:10px;padding:12px;margin:9px 0}
+.shiphead{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.bar{height:10px;background:#0b1928;border-radius:10px;overflow:hidden;margin-top:8px}
+.bar span{display:block;height:100%;background:#43a9df}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:190px;overflow:auto;white-space:pre-line}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V94</h1>
+<p>CARGO LOADING OPERATIONS — 港湾貨物積載・輸送管理</p>
+</header>
+
+<main>
+<section class="panel">
+<h2>貨物ターミナル状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>入港中の船舶</small><strong id="shipCount">0</strong></div>
+<div class="stat"><small>積載中の貨物</small><strong id="loaded">0</strong></div>
+<div class="stat"><small>累計積載数量</small><strong id="totalLoaded">0</strong></div>
+<div class="stat"><small>累計荷下ろし数量</small><strong id="totalUnloaded">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾倉庫の在庫</h2>
+<p class="muted">V92の倉庫在庫と連動します。V92が未作成の場合は共通在庫を利用します。</p>
+<div id="warehouse"></div>
+</section>
+
+<section class="panel">
+<h2>入港船舶・積載状況</h2>
+<p class="muted">V93で入港受付した船舶が表示されます。出港前に貨物を積み下ろしてください。</p>
+<div id="ships"></div>
+</section>
+
+<section class="panel">
+<h2>貨物積み込み</h2>
+<label for="shipSelect">積載する船舶</label>
+<select id="shipSelect"></select>
+<label for="cargoSelect">貨物種類</label>
+<select id="cargoSelect">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="loadQuantity">積み込み数量</label>
+<input id="loadQuantity" type="number" min="1" value="10">
+<div class="item"><div><b>倉庫在庫</b><small>選択した貨物の保有数量</small></div><strong id="available">0</strong></div>
+<div class="item"><div><b>船舶の残り積載量</b><small>積載可能な残容量</small></div><strong id="remaining">0</strong></div>
+<div class="controls"><button id="load">貨物を積み込む</button></div>
+</section>
+
+<section class="panel">
+<h2>貨物の荷下ろし</h2>
+<label for="unloadShip">荷下ろしする船舶</label>
+<select id="unloadShip"></select>
+<label for="unloadCargo">荷下ろしする貨物</label>
+<select id="unloadCargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="unloadQuantity">荷下ろし数量</label>
+<input id="unloadQuantity" type="number" min="1" value="10">
+<div class="item"><div><b>船内の貨物数量</b><small>選択した貨物の積載数</small></div><strong id="onboard">0</strong></div>
+<div class="item"><div><b>倉庫の空き容量</b><small>荷下ろし可能な数量</small></div><strong id="warehouseFree">0</strong></div>
+<div class="controls"><button id="unload">貨物を荷下ろしする</button></div>
+</section>
+
+<section class="panel">
+<h2>積載貨物一覧</h2>
+<div id="manifests"></div>
+</section>
+
+<section class="panel">
+<h2>物流実績</h2>
+<div class="stats">
+<div class="stat"><small>累計積載数量</small><strong id="loadedTotal">0</strong></div>
+<div class="stat"><small>累計荷下ろし数量</small><strong id="unloadedTotal">0</strong></div>
+<div class="stat"><small>積載作業回数</small><strong id="loadCount">0</strong></div>
+<div class="stat"><small>荷下ろし作業回数</small><strong id="unloadCount">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>管理操作</h2>
+<div class="controls">
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V94データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>貨物作業記録</h2>
+<div id="logs" class="log"></div>
+</section>
+</main>
+
+<footer>ZENVARX WORLD V94 · CARGO OPERATIONS</footer>
+
+<script>
+"use strict";
+
+const ROOT_KEY="zenvarx-continent-v2";
+const MODULE_KEY="cargoLoadingOperationsV94";
+
+const goods={
+ wood:{name:"木材"},
+ stone:{name:"石材"},
+ metal:{name:"金属"},
+ food:{name:"食料"},
+ energy:{name:"エネルギー"}
+};
+
+const sizeCapacity={
+ small:100,
+ medium:300,
+ large:700
+};
+
+function loadRoot(){
+ try{
+  const data=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return data&&typeof data==="object"?data:{};
+ }catch(e){
+  return {};
+ }
+}
+
+let root=loadRoot();
+
+if(!root.inventory||typeof root.inventory!=="object"){
+ root.inventory={};
+}
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function createState(){
+ return {
+  manifests:{},
+  totalLoaded:0,
+  totalUnloaded:0,
+  loadCount:0,
+  unloadCount:0,
+  logs:["V94貨物積載ターミナルを開設しました。"]
+ };
+}
+
+let state=root[MODULE_KEY]&&typeof root[MODULE_KEY]==="object"
+ ?root[MODULE_KEY]:createState();
+
+if(!state.manifests||typeof state.manifests!=="object"){
+ state.manifests={};
+}
+state.totalLoaded=Math.max(0,Math.floor(Number(state.totalLoaded)||0));
+state.totalUnloaded=Math.max(0,Math.floor(Number(state.totalUnloaded)||0));
+state.loadCount=Math.max(0,Math.floor(Number(state.loadCount)||0));
+state.unloadCount=Math.max(0,Math.floor(Number(state.unloadCount)||0));
+if(!Array.isArray(state.logs))state.logs=[];
+
+function num(value){
+ return Math.max(0,Math.floor(Number(value)||0));
+}
+function fmt(value){
+ return num(value).toLocaleString("ja-JP");
+}
+function money(value){
+ return fmt(value)+" G";
+}
+function save(){
+ root[MODULE_KEY]=state;
+ try{
+  localStorage.setItem(ROOT_KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。");
+  return false;
+ }
+}
+function log(message){
+ state.logs.unshift("DAY "+num(root.day)+"： "+message);
+ state.logs=state.logs.slice(0,50);
+}
+function getV93(){
+ const data=root.portTerminalManagementV93;
+ if(!data||!Array.isArray(data.ships))return null;
+ return data;
+}
+function getDockedShips(){
+ const data=getV93();
+ if(!data)return [];
+ return data.ships.filter(ship=>
+  ship&&Number.isInteger(Number(ship.id))&&
+  sizeCapacity[ship.size]
+ );
+}
+function shipKey(ship){
+ return String(ship.id);
+}
+function getManifest(ship){
+ const key=shipKey(ship);
+ if(!state.manifests[key]||typeof state.manifests[key]!=="object"){
+  state.manifests[key]={};
+ }
+ Object.keys(goods).forEach(key=>{
+  state.manifests[shipKey(ship)][key]=num(state.manifests[shipKey(ship)][key]);
+ });
+ return state.manifests[shipKey(ship)];
+}
+function capacity(ship){
+ return sizeCapacity[ship.size]||100;
+}
+function usedCapacity(ship){
+ const manifest=getManifest(ship);
+ return Object.values(manifest).reduce((sum,value)=>sum+num(value),0);
+}
+function freeCapacity(ship){
+ return Math.max(0,capacity(ship)-usedCapacity(ship));
+}
+function getWarehouse(){
+ const v92=root.portLogisticsWarehouseV92;
+ if(v92&&v92.stock&&typeof v92.stock==="object"){
+  return v92.stock;
+ }
+ return root.inventory;
+}
+function getWarehouseCapacity(){
+ const v92=root.portLogisticsWarehouseV92;
+ if(v92&&Number.isFinite(Number(v92.level))){
+  return Math.max(500,Math.floor(Number(v92.level))*500);
+ }
+ return Infinity;
+}
+function warehouseTotal(){
+ const stock=getWarehouse();
+ return Object.keys(goods).reduce((sum,key)=>sum+num(stock[key]),0);
+}
+function warehouseFree(){
+ return Math.max(0,getWarehouseCapacity()-warehouseTotal());
+}
+function selectedShip(id){
+ return getDockedShips().find(ship=>shipKey(ship)===String(id))||null;
+}
+function selectValue(id){
+ return document.getElementById(id).value;
+}
+function updateStock(){
+ const key=selectValue("cargoSelect");
+ const ship=selectedShip(selectValue("shipSelect"));
+ document.getElementById("available").textContent=fmt(getWarehouse()[key]);
+ document.getElementById("remaining").textContent=ship?fmt(freeCapacity(ship)):"0";
+}
+function updateUnload(){
+ const ship=selectedShip(selectValue("unloadShip"));
+ const key=selectValue("unloadCargo");
+ const manifest=ship?getManifest(ship):{};
+ document.getElementById("onboard").textContent=fmt(manifest[key]||0);
+ document.getElementById("warehouseFree").textContent=
+  Number.isFinite(getWarehouseCapacity())?fmt(warehouseFree()):"無制限";
+}
+function buildSelect(select,ships){
+ const previous=select.value;
+ select.replaceChildren();
+
+ ships.forEach(ship=>{
+  const option=document.createElement("option");
+  option.value=shipKey(ship);
+  option.textContent=String(ship.name||"船舶")+"（"+ship.size+"型・ID "+ship.id+"）";
+  select.append(option);
+ });
+
+ if(ships.some(ship=>shipKey(ship)===previous)){
+  select.value=previous;
+ }
+}
+function renderWarehouse(){
+ const container=document.getElementById("warehouse");
+ container.replaceChildren();
+ const stock=getWarehouse();
+
+ Object.entries(goods).forEach(([key,item])=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("div");
+  const name=document.createElement("b");
+  name.textContent=item.name;
+  const sub=document.createElement("small");
+  sub.textContent="倉庫保管数量";
+  left.append(name,sub);
+  const amount=document.createElement("strong");
+  amount.textContent=fmt(stock[key])+" 個";
+  row.append(left,amount);
+  container.append(row);
+ });
+}
+function renderShips(){
+ const container=document.getElementById("ships");
+ container.replaceChildren();
+ const ships=getDockedShips();
+
+ if(!ships.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="入港中の船舶がありません。先にV93で船舶を入港させてください。";
+  container.append(empty);
+  return;
+ }
+
+ ships.forEach(ship=>{
+  const used=usedCapacity(ship);
+  const cap=capacity(ship);
+  const box=document.createElement("div");
+  box.className="ship";
+
+  const head=document.createElement("div");
+  head.className="shiphead";
+  const name=document.createElement("b");
+  name.textContent=ship.name||"船舶";
+  const tag=document.createElement("span");
+  tag.className="tag";
+  tag.textContent=ship.size+"型";
+  head.append(name,tag);
+
+  const info=document.createElement("p");
+  info.className="muted";
+  info.textContent="積載量 "+fmt(used)+" / "+fmt(cap);
+
+  const bar=document.createElement("div");
+  bar.className="bar";
+  const fill=document.createElement("span");
+  fill.style.width=Math.min(100,used/cap*100)+"%";
+  bar.append(fill);
+
+  box.append(head,info,bar);
+  container.append(box);
+ });
+}
+function renderManifests(){
+ const container=document.getElementById("manifests");
+ container.replaceChildren();
+ const ships=getDockedShips();
+
+ if(!ships.length){
+  const empty=document.createElement("p");
+  empty.className="muted";
+  empty.textContent="表示できる入港船舶がありません。";
+  container.append(empty);
+  return;
+ }
+
+ ships.forEach(ship=>{
+  const manifest=getManifest(ship);
+  const box=document.createElement("div");
+  box.className="ship";
+
+  const title=document.createElement("b");
+  title.textContent=ship.name||"船舶";
+  box.append(title);
+
+  Object.entries(goods).forEach(([key,item])=>{
+   const row=document.createElement("div");
+   row.className="item";
+   const label=document.createElement("span");
+   label.textContent=item.name;
+   const amount=document.createElement("strong");
+   amount.textContent=fmt(manifest[key]||0)+" 個";
+   row.append(label,amount);
+   box.append(row);
+  });
+
+  const total=document.createElement("p");
+  total.className="muted";
+  total.textContent="積載合計 "+fmt(usedCapacity(ship))+" / "+fmt(capacity(ship));
+  box.append(total);
+  container.append(box);
+ });
+}
+function render(){
+ const ships=getDockedShips();
+ const loaded=ships.reduce((sum,ship)=>sum+usedCapacity(ship),0);
+
+ document.getElementById("money").textContent=money(root.money);
+ document.getElementById("day").textContent=num(root.day);
+ document.getElementById("shipCount").textContent=ships.length;
+ document.getElementById("loaded").textContent=fmt(loaded);
+ document.getElementById("totalLoaded").textContent=fmt(state.totalLoaded);
+ document.getElementById("totalUnloaded").textContent=fmt(state.totalUnloaded);
+ document.getElementById("loadedTotal").textContent=fmt(state.totalLoaded);
+ document.getElementById("unloadedTotal").textContent=fmt(state.totalUnloaded);
+ document.getElementById("loadCount").textContent=fmt(state.loadCount);
+ document.getElementById("unloadCount").textContent=fmt(state.unloadCount);
+
+ buildSelect(document.getElementById("shipSelect"),ships);
+ buildSelect(document.getElementById("unloadShip"),ships);
+
+ renderWarehouse();
+ renderShips();
+ renderManifests();
+ updateStock();
+ updateUnload();
+
+ document.getElementById("load").disabled=!ships.length;
+ document.getElementById("unload").disabled=!ships.length;
+ document.getElementById("logs").textContent=state.logs.join("\n");
+}
+function loadCargo(){
+ const ship=selectedShip(selectValue("shipSelect"));
+ const key=selectValue("cargoSelect");
+ const qty=num(document.getElementById("loadQuantity").value);
+
+ if(!ship){alert("入港中の船舶を選択してください。");return}
+ if(!goods[key])return;
+ if(qty<1){alert("数量を1以上にしてください。");return}
+
+ const stock=getWarehouse();
+ const available=num(stock[key]);
+ if(available<qty){
+  alert("倉庫在庫が不足しています。現在："+fmt(available));
+  return;
+ }
+ const free=freeCapacity(ship);
+ if(free<qty){
+  alert("船舶の積載容量が不足しています。残り："+fmt(free));
+  return;
+ }
+
+ const manifest=getManifest(ship);
+ stock[key]=available-qty;
+ manifest[key]=num(manifest[key])+qty;
+ state.totalLoaded+=qty;
+ state.loadCount++;
+
+ log(ship.name+"に"+goods[key].name+"を"+fmt(qty)+"個積み込みました。");
+ save();
+ render();
+}
+function unloadCargo(){
+ const ship=selectedShip(selectValue("unloadShip"));
+ const key=selectValue("unloadCargo");
+ const qty=num(document.getElementById("unloadQuantity").value);
+
+ if(!ship){alert("入港中の船舶を選択してください。");return}
+ if(!goods[key])return;
+ if(qty<1){alert("数量を1以上にしてください。");return}
+
+ const manifest=getManifest(ship);
+ const onboard=num(manifest[key]);
+
+ if(onboard<qty){
+  alert("船内貨物が不足しています。現在："+fmt(onboard));
+  return;
+ }
+
+ const free=warehouseFree();
+ if(free<qty){
+  alert("倉庫の空き容量が不足しています。空き："+fmt(free));
+  return;
+ }
+
+ const stock=getWarehouse();
+ manifest[key]=onboard-qty;
+ stock[key]=num(stock[key])+qty;
+ state.totalUnloaded+=qty;
+ state.unloadCount++;
+
+ log(ship.name+"から"+goods[key].name+"を"+fmt(qty)+"個荷下ろししました。");
+ save();
+ render();
+}
+
+document.getElementById("shipSelect").addEventListener("change",updateStock);
+document.getElementById("cargoSelect").addEventListener("change",updateStock);
+document.getElementById("unloadShip").addEventListener("change",updateUnload);
+document.getElementById("unloadCargo").addEventListener("change",updateUnload);
+document.getElementById("load").addEventListener("click",loadCargo);
+document.getElementById("unload").addEventListener("click",unloadCargo);
+
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V94の貨物データを保存しました。");
+});
+
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V94の積載記録だけを初期化します。V92倉庫・V93船舶・所持金は変更しません。よろしいですか？"))return;
+ state=createState();
+ save();
+ render();
+});
+
+render();
+</script>
+</body>
+</html>
