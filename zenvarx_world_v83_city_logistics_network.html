@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V83 — Logistics Network</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #314963}
+h1{font-size:21px;margin:0 0 5px}
+.sub{font-size:12px;color:#9eb4ca}
+main{max-width:900px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #304963;border-radius:14px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat{background:#223a53;padding:11px;border-radius:10px}
+.stat small{display:block;color:#9eb4ca;font-size:11px}
+.stat strong{font-size:20px}
+button,select{background:#315879;color:white;border:0;border-radius:9px;padding:10px 12px;font-size:13px}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+button.secondary{background:#46566b}
+button.danger{background:#873d48}
+button.green{background:#26765d}
+input,select{max-width:100%}
+input{background:#0f2032;color:white;border:1px solid #38516b;border-radius:8px;padding:10px;width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.item{background:#213951;border-radius:10px;padding:11px;margin:8px 0}
+.item strong{display:block;margin-bottom:5px}
+.muted{color:#9eb4ca;font-size:12px}
+.bar{height:8px;background:#0d1b2a;border-radius:8px;overflow:hidden;margin:7px 0}
+.bar span{display:block;height:100%;background:#51b99b}
+.tag{font-size:11px;background:#315879;border-radius:20px;padding:4px 8px;display:inline-block}
+#log{font-size:12px;line-height:1.7;max-height:150px;overflow:auto}
+footer{text-align:center;color:#7189a2;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V83</h1>
+<div class="sub">LOGISTICS NETWORK · 資源物流・輸送管理</div>
+</header>
+
+<main>
+<section class="panel">
+<h2>都市物流ステータス</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0</strong></div>
+<div class="stat"><small>運行中の輸送</small><strong id="active">0</strong></div>
+<div class="stat"><small>累計配送量</small><strong id="delivered">0</strong></div>
+<div class="stat"><small>物流評価</small><strong id="rating">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>資源在庫</h2>
+<div class="stats" id="inventory"></div>
+</section>
+
+<section class="panel">
+<h2>物流拠点の建設</h2>
+<div class="muted">資源の集荷・保管・配送を担う拠点を整備します。</div>
+<div id="facilityOptions"></div>
+</section>
+
+<section class="panel">
+<h2>輸送ルートの設定</h2>
+<div class="row">
+<select id="origin">
+<option value="central">中央倉庫</option>
+<option value="north">北部拠点</option>
+<option value="south">南部拠点</option>
+<option value="east">東部拠点</option>
+<option value="west">西部拠点</option>
+</select>
+<select id="destination">
+<option value="north">北部拠点</option>
+<option value="south">南部拠点</option>
+<option value="east">東部拠点</option>
+<option value="west">西部拠点</option>
+<option value="central">中央倉庫</option>
+</select>
+</div>
+<div class="row" style="margin-top:9px">
+<select id="cargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<input id="quantity" type="number" min="1" max="100" value="10">
+</div>
+<button class="green" style="width:100%;margin-top:10px" onclick="createRoute()">輸送を開始する</button>
+<div class="muted" style="margin-top:8px">輸送には車両と資金が必要です。配送完了時に物流評価が上がります。</div>
+</section>
+
+<section class="panel">
+<h2>輸送車両</h2>
+<div id="vehicles"></div>
+<button onclick="buyVehicle()">輸送車両を購入（資金 500）</button>
+</section>
+
+<section class="panel">
+<h2>輸送ルート一覧</h2>
+<div id="routes"></div>
+</section>
+
+<section class="panel">
+<h2>物流管理コマンド</h2>
+<div class="row">
+<button onclick="advanceDay()">1日進める</button>
+<button class="secondary" onclick="saveGame()">手動保存</button>
+<button class="secondary" onclick="resetLogistics()">物流データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>物流履歴</h2>
+<div id="log"></div>
+</section>
+</main>
+
+<footer>ZENVARX WORLD · V83 LOGISTICS NETWORK</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const resourceNames={
+ wood:"木材",stone:"石材",metal:"金属",food:"食料",energy:"エネルギー"
+};
+const facilityTypes={
+ central:{name:"中央物流センター",cost:600,capacity:100},
+ north:{name:"北部物流拠点",cost:350,capacity:50},
+ south:{name:"南部物流拠点",cost:350,capacity:50},
+ east:{name:"東部物流拠点",cost:350,capacity:50},
+ west:{name:"西部物流拠点",cost:350,capacity:50}
+};
+
+let data={
+ money:5000,
+ day:1,
+ inventory:{wood:100,stone:100,metal:60,food:100,energy:80},
+ facilities:{central:1},
+ vehicles:1,
+ routes:[],
+ delivered:0,
+ rating:50,
+ history:[]
+};
+
+function loadGame(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return;
+  const saved=JSON.parse(raw);
+  if(!saved||typeof saved!=="object")return;
+  if(Number.isFinite(saved.money))data.money=saved.money;
+  if(Number.isFinite(saved.day))data.day=saved.day;
+  if(saved.inventory&&typeof saved.inventory==="object"){
+   Object.keys(data.inventory).forEach(k=>{
+    if(Number.isFinite(saved.inventory[k]))data.inventory[k]=Math.max(0,saved.inventory[k]);
+   });
+  }
+  if(saved.logisticsV83&&typeof saved.logisticsV83==="object"){
+   const s=saved.logisticsV83;
+   if(s.facilities&&typeof s.facilities==="object")data.facilities=s.facilities;
+   if(Number.isFinite(s.vehicles))data.vehicles=Math.max(0,s.vehicles);
+   if(Array.isArray(s.routes))data.routes=s.routes;
+   if(Number.isFinite(s.delivered))data.delivered=s.delivered;
+   if(Number.isFinite(s.rating))data.rating=s.rating;
+   if(Array.isArray(s.history))data.history=s.history;
+  }
+ }catch(e){
+  console.warn("Save data could not be loaded.",e);
+ }
+}
+
+function saveGame(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  let root={};
+  try{root=raw?JSON.parse(raw):{};}catch(e){root={};}
+  if(!root||typeof root!=="object"||Array.isArray(root))root={};
+  root.money=data.money;
+  root.day=data.day;
+  root.inventory={...(root.inventory||{}),...data.inventory};
+  root.logisticsV83={
+   facilities:data.facilities,
+   vehicles:data.vehicles,
+   routes:data.routes,
+   delivered:data.delivered,
+   rating:data.rating,
+   history:data.history
+  };
+  localStorage.setItem(KEY,JSON.stringify(root));
+ }catch(e){
+  alert("保存できませんでした。端末の空き容量を確認してください。");
+ }
+}
+
+function log(message){
+ data.history.unshift("DAY "+data.day+" · "+message);
+ data.history=data.history.slice(0,30);
+}
+
+function facilityCount(){
+ return Object.values(data.facilities).reduce((a,b)=>a+(Number(b)||0),0);
+}
+
+function capacity(){
+ return Object.entries(data.facilities).reduce((sum,[key,level])=>{
+  const f=facilityTypes[key];
+  return sum+(f?f.capacity*level:0);
+ },0);
+}
+
+function render(){
+ document.getElementById("money").textContent=data.money.toLocaleString();
+ document.getElementById("active").textContent=data.routes.filter(r=>r.status==="moving").length;
+ document.getElementById("delivered").textContent=data.delivered.toLocaleString();
+ document.getElementById("rating").textContent=data.rating;
+ document.getElementById("inventory").innerHTML=
+  Object.entries(resourceNames).map(([key,name])=>
+   `<div class="stat"><small>${name}</small><strong>${Math.floor(data.inventory[key]||0)}</strong></div>`
+  ).join("");
+
+ document.getElementById("facilityOptions").innerHTML=
+  Object.entries(facilityTypes).map(([key,f])=>{
+   const level=data.facilities[key]||0;
+   return `<div class="item">
+    <strong>${f.name} <span class="tag">Lv.${level}</span></strong>
+    <div class="muted">保管容量 +${f.capacity} · 建設費 ${f.cost.toLocaleString()}</div>
+    <button onclick="buildFacility('${key}')">${level?"拡張する":"建設する"}</button>
+   </div>`;
+  }).join("");
+
+ document.getElementById("vehicles").innerHTML=
+  `<div class="item"><strong>保有車両：${data.vehicles}台</strong>
+  <div class="muted">車両1台につき同時に1件の輸送を担当します。</div></div>`;
+
+ document.getElementById("routes").innerHTML=data.routes.length?
+  data.routes.map(r=>`
+   <div class="item">
+    <strong>${r.originName} → ${r.destinationName}</strong>
+    <div class="muted">${resourceNames[r.cargo]}：${r.quantity} · 残り ${r.remaining}日</div>
+    <div class="bar"><span style="width:${Math.max(0,Math.min(100,r.progress))}%"></span></div>
+    <span class="tag">${r.status==="moving"?"輸送中":"配送完了"}</span>
+   </div>`).join(""):"<div class='muted'>現在、輸送ルートはありません。</div>";
+
+ document.getElementById("log").innerHTML=data.history.length?
+  data.history.map(x=>`<div>${escapeHTML(x)}</div>`).join(""):"まだ履歴はありません。";
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function buildFacility(key){
+ const f=facilityTypes[key];
+ if(!f)return;
+ if(data.money<f.cost){alert("資金が不足しています。");return;}
+ data.money-=f.cost;
+ data.facilities[key]=(data.facilities[key]||0)+1;
+ log(f.name+"を建設しました。");
+ saveGame();
+ render();
+}
+
+function buyVehicle(){
+ if(data.money<500){alert("資金が不足しています。");return;}
+ data.money-=500;
+ data.vehicles++;
+ log("輸送車両を1台購入しました。");
+ saveGame();
+ render();
+}
+
+function createRoute(){
+ const origin=document.getElementById("origin").value;
+ const destination=document.getElementById("destination").value;
+ const cargo=document.getElementById("cargo").value;
+ const quantity=Math.floor(Number(document.getElementById("quantity").value));
+ if(origin===destination){alert("出発地と到着地を別々に選択してください。");return;}
+ if(!Number.isFinite(quantity)||quantity<1||quantity>100){alert("数量は1〜100で指定してください。");return;}
+ if(!data.facilities[origin]){alert("出発地の物流拠点がありません。先に建設してください。");return;}
+ if(!data.facilities[destination]){alert("到着地の物流拠点がありません。先に建設してください。");return;}
+ if(data.routes.filter(r=>r.status==="moving").length>=data.vehicles){
+  alert("空いている輸送車両がありません。");return;
+ }
+ if(data.inventory[cargo]<quantity){alert("資源が不足しています。");return;}
+ const fee=Math.max(20,Math.ceil(quantity*2));
+ if(data.money<fee){alert("輸送費が不足しています。");return;}
+ data.money-=fee;
+ data.inventory[cargo]-=quantity;
+ const names={central:"中央倉庫",north:"北部拠点",south:"南部拠点",east:"東部拠点",west:"西部拠点"};
+ const route={
+  id:Date.now()+Math.floor(Math.random()*1000),
+  origin,
+  destination,
+  originName:names[origin],
+  destinationName:names[destination],
+  cargo,
+  quantity,
+  remaining:origin==="central"||destination==="central"?1:2,
+  progress:0,
+  status:"moving"
+ };
+ data.routes.unshift(route);
+ log(resourceNames[cargo]+"を"+names[destination]+"へ輸送開始。");
+ saveGame();
+ render();
+}
+
+function advanceDay(){
+ data.day++;
+ data.routes.forEach(route=>{
+  if(route.status!=="moving")return;
+  route.remaining--;
+  route.progress=Math.min(100,route.progress+50);
+  if(route.remaining<=0){
+   route.remaining=0;
+   route.progress=100;
+   route.status="delivered";
+   const key=route.cargo;
+   const max=capacity();
+   const current=Object.values(data.inventory).reduce((a,b)=>a+b,0);
+   const accepted=Math.min(route.quantity,Math.max(0,max-current));
+   data.inventory[key]=(data.inventory[key]||0)+accepted;
+   data.delivered+=accepted;
+   const reward=accepted*3;
+   data.money+=reward;
+   data.rating=Math.min(100,data.rating+1);
+   log(route.destinationName+"への配送完了："+resourceNames[key]+" "+accepted+"。報酬 "+reward);
+  }
+ });
+ data.routes=data.routes.filter(r=>r.status==="moving"||r.status==="delivered").slice(0,30);
+ saveGame();
+ render();
+}
+
+function resetLogistics(){
+ if(!confirm("V83の物流データだけを初期化します。よろしいですか？"))return;
+ data.facilities={central:1};
+ data.vehicles=1;
+ data.routes=[];
+ data.delivered=0;
+ data.rating=50;
+ data.history=[];
+ saveGame();
+ render();
+}
+
+loadGame();
+render();
+</script>
+</body>
+</html>
