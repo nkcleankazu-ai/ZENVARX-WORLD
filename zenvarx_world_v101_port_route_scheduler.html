@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V101 — Port Route Scheduler</title>
+<style>
+:root{color-scheme:dark;--panel:#19263a;--panel2:#202f46;--line:#34465f;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#101827}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;margin:0 0 13px;color:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101827;color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.pill.warn{border-color:#815c42;color:#e6b37d}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(3,1fr)}.stat strong{font-size:15px}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V101</small>
+<h1>港湾航路・運航スケジュール管理</h1>
+<p>船舶配船・航路登録・出港予定・航海完了管理</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>登録航路</span><strong id="routeCount">0</strong></div>
+<div class="stat"><span>運航中</span><strong id="activeCount">0</strong></div>
+<div class="stat"><span>航海完了</span><strong id="completedCount">0</strong></div>
+</section>
+
+<section class="panel">
+<h2>運航管理状況</h2>
+<div class="stats">
+<div class="stat"><span>登録船舶</span><strong id="shipCount">0</strong></div>
+<div class="stat"><span>予定運航数</span><strong id="scheduledCount">0</strong></div>
+<div class="stat"><span>共通資金</span><strong id="money">¥0</strong></div>
+</div>
+<p class="note">V99の登録船舶を読み取ります。V101の航海記録は独立して管理され、他バージョンの船舶状態を直接変更しません。</p>
+</section>
+
+<section class="panel">
+<h2>航路登録</h2>
+<div class="grid">
+<div><label for="routeName">航路名</label><input id="routeName" maxlength="32" placeholder="例：東方貿易航路"></div>
+<div><label for="shipSelect">使用船舶</label><select id="shipSelect"></select></div>
+<div><label for="origin">出発港</label><input id="origin" maxlength="32" placeholder="出発港名"></div>
+<div><label for="destination">到着港</label><input id="destination" maxlength="32" placeholder="到着港名"></div>
+<div><label for="duration">航海日数</label><input id="duration" type="number" min="1" max="365" value="3"></div>
+<div><label for="departureDay">出港予定日（ゲーム内）</label><input id="departureDay" type="number" min="0" value="1"></div>
+</div>
+<div class="actions"><button id="addRoute">航路を登録</button></div>
+</section>
+
+<section class="panel">
+<h2>運航スケジュール</h2>
+<div id="routeList"></div>
+</section>
+
+<section class="panel">
+<h2>航海操作</h2>
+<div class="grid">
+<div><label for="operationRoute">対象航路</label><select id="operationRoute"></select></div>
+</div>
+<div class="actions">
+<button id="startBtn">出港する</button>
+<button id="completeBtn" class="secondary">航海を完了</button>
+<button id="cancelBtn" class="danger">予定を取消</button>
+</div>
+<p class="note">出港時に運航費用が発生します。到着処理はプレイヤー操作で行います。自動航行や実際の地理的な航路計算は行いません。</p>
+</section>
+
+<section class="panel">
+<h2>運航履歴</h2>
+<div id="history"></div>
+<div class="actions"><button class="secondary" id="refreshBtn">更新</button><button class="danger" id="resetBtn">V101データ初期化</button></div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V101 · PORT ROUTE SCHEDULER</footer>
+</main>
+
+<script>
+(()=>{
+"use strict";
+const ROOT_KEY="zenvarx-continent-v2";
+const KEY="portRouteSchedulerV101";
+const $=id=>document.getElementById(id);
+const COST_PER_DAY=5000;
+let root={};
+let state={routes:[],nextId:1,completedCount:0,history:[]};
+
+const num=(v,min=0,max=100000000)=>Math.max(min,Math.min(max,Math.floor(Number(v)||0)));
+const yen=v=>"¥"+num(v).toLocaleString("ja-JP");
+function msg(s){$("message").textContent=s;}
+
+function readRoot(){
+ try{
+  const v=JSON.parse(localStorage.getItem(ROOT_KEY)||"{}");
+  return v&&typeof v==="object"&&!Array.isArray(v)?v:{};
+ }catch(e){return {};}
+}
+function load(){
+ root=readRoot();
+ const raw=root[KEY];
+ if(raw&&typeof raw==="object"&&!Array.isArray(raw)){
+  state={
+   routes:Array.isArray(raw.routes)?raw.routes:[],
+   nextId:num(raw.nextId,1),
+   completedCount:num(raw.completedCount),
+   history:Array.isArray(raw.history)?raw.history.slice(-50):[]
+  };
+ }
+ state.routes=state.routes.filter(r=>r&&typeof r==="object").map(r=>({
+  id:num(r.id,1),
+  name:String(r.name||"航路").slice(0,32),
+  shipId:num(r.shipId,1),
+  shipName:String(r.shipName||"船舶").slice(0,32),
+  origin:String(r.origin||"").slice(0,32),
+  destination:String(r.destination||"").slice(0,32),
+  duration:num(r.duration,1,365),
+  departureDay:num(r.departureDay),
+  status:["scheduled","active","completed"].includes(r.status)?r.status:"scheduled",
+  cost:num(r.cost),
+  arrivalDay:num(r.arrivalDay)
+ }));
+ state.nextId=Math.max(state.nextId,...state.routes.map(r=>r.id+1),1);
+}
+function save(){
+ root[KEY]=state;
+ try{localStorage.setItem(ROOT_KEY,JSON.stringify(root));}
+ catch(e){msg("保存に失敗しました。");}
+}
+function getMoney(){return num(root.money);}
+function setMoney(v){root.money=num(v);}
+function ships(){
+ const data=root.portSecurityControlV99;
+ if(!data||!Array.isArray(data.ships))return [];
+ return data.ships.filter(s=>s&&typeof s==="object").map(s=>({
+  id:num(s.id,1),name:String(s.name||"船舶"),status:s.status==="inside"?"inside":"outside"
+ }));
+}
+function addHistory(text){
+ state.history.unshift({text,at:new Date().toLocaleString("ja-JP")});
+ state.history=state.history.slice(0,50);
+}
+function routeById(id){return state.routes.find(r=>r.id===id);}
+function refreshShipOptions(){
+ const select=$("shipSelect");
+ const old=select.value;
+ select.replaceChildren();
+ for(const s of ships()){
+  const op=document.createElement("option");
+  op.value=String(s.id);
+  op.textContent="#"+s.id+" "+s.name+(s.status==="inside"?"（港内）":"（港外）");
+  select.append(op);
+ }
+ if(ships().some(s=>String(s.id)===old))select.value=old;
+}
+function addRoute(){
+ const name=$("routeName").value.trim();
+ const shipId=num($("shipSelect").value,1);
+ const ship=ships().find(s=>s.id===shipId);
+ const origin=$("origin").value.trim();
+ const destination=$("destination").value.trim();
+ const duration=num($("duration").value,1,365);
+ const departureDay=num($("departureDay").value);
+ if(!name||!ship||!origin||!destination||origin===destination||duration<1){
+  msg("航路情報を正しく入力してください。");return;
+ }
+ if(state.routes.some(r=>r.status!=="completed"&&r.shipId===shipId)){
+  msg("この船舶には未完了の航路が登録されています。");return;
+ }
+ const route={
+  id:state.nextId++,name,shipId,shipName:ship.name,
+  origin,destination,duration,departureDay,
+  status:"scheduled",cost:duration*COST_PER_DAY,
+  arrivalDay:departureDay+duration
+ };
+ state.routes.unshift(route);
+ addHistory("航路登録 #"+route.id+" "+name+"（"+ship.name+"）");
+ save();render();msg("航路を登録しました。");
+ $("routeName").value="";$("origin").value="";$("destination").value="";
+}
+function selectedRoute(){return routeById(num($("operationRoute").value,1));}
+function startRoute(){
+ const r=selectedRoute();
+ if(!r||r.status!=="scheduled"){msg("出港可能な予定航路を選択してください。");return;}
+ const ship=ships().find(s=>s.id===r.shipId);
+ if(!ship){msg("登録元の船舶が見つかりません。V99で船舶登録を確認してください。");return;}
+ if(ship.status!=="inside"){msg("船舶が港内にいません。V99で入港手続きを完了してください。");return;}
+ const cost=r.cost;
+ if(getMoney()<cost){msg("運航資金が不足しています。必要額："+yen(cost));return;}
+ setMoney(getMoney()-cost);
+ r.status="active";
+ addHistory("出港 #"+r.id+" "+r.name+" 運航費 "+yen(cost));
+ save();render();msg("出港しました。航海完了後に到着処理を行ってください。");
+}
+function completeRoute(){
+ const r=selectedRoute();
+ if(!r||r.status!=="active"){msg("運航中の航路を選択してください。");return;}
+ r.status="completed";
+ state.completedCount++;
+ addHistory("航海完了 #"+r.id+" "+r.origin+" → "+r.destination);
+ save();render();msg("航海を完了しました。");
+}
+function cancelRoute(){
+ const r=selectedRoute();
+ if(!r||r.status!=="scheduled"){msg("取消できる予定航路を選択してください。");return;}
+ r.status="completed";
+ addHistory("航路予定取消 #"+r.id+" "+r.name);
+ save();render();msg("航路予定を取り消しました。運航費用は発生していません。");
+}
+function render(){
+ const all=state.routes;
+ $("routeCount").textContent=all.length;
+ $("activeCount").textContent=all.filter(r=>r.status==="active").length;
+ $("completedCount").textContent=state.completedCount;
+ $("shipCount").textContent=ships().length;
+ $("scheduledCount").textContent=all.filter(r=>r.status==="scheduled").length;
+ $("money").textContent=yen(getMoney());
+ refreshShipOptions();
+ const select=$("operationRoute");
+ const old=select.value;
+ select.replaceChildren();
+ for(const r of all.filter(x=>x.status!=="completed")){
+  const op=document.createElement("option");
+  op.value=String(r.id);
+  op.textContent="#"+r.id+" "+r.name+"（"+r.status==="active"?"運航中":"予定"+"）";
+  select.append(op);
+ }
+ if(all.some(r=>String(r.id)===old&&r.status!=="completed"))select.value=old;
+ $("startBtn").disabled=!all.some(r=>r.status==="scheduled");
+ $("completeBtn").disabled=!all.some(r=>r.status==="active");
+ $("cancelBtn").disabled=!all.some(r=>r.status==="scheduled");
+ $("routeList").replaceChildren();
+ if(!all.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="登録航路はありません。";$("routeList").append(e);
+ }else{
+  for(const r of all){
+   const row=document.createElement("div");row.className="item";
+   const info=document.createElement("div");
+   const title=document.createElement("strong");title.textContent="#"+r.id+" "+r.name;
+   const detail=document.createElement("small");
+   detail.textContent=r.shipName+" ・ "+r.origin+" → "+r.destination+" ・ "+r.duration+"日 ・ 運航費 "+yen(r.cost);
+   const date=document.createElement("small");
+   date.textContent="出港予定日 "+r.departureDay+"日 / 到着予定日 "+r.arrivalDay+"日";
+   info.append(title,detail,date);
+   const badge=document.createElement("span");badge.className="pill";
+   badge.textContent=r.status==="scheduled"?"出港予定":r.status==="active"?"運航中":"完了・取消";
+   if(r.status==="scheduled")badge.className="pill warn";
+   row.append(info,badge);$("routeList").append(row);
+  }
+ }
+ $("history").replaceChildren();
+ if(!state.history.length){
+  const e=document.createElement("div");e.className="empty";e.textContent="運航履歴はありません。";$("history").append(e);
+ }else{
+  for(const h of state.history){
+   const row=document.createElement("div");row.className="item";
+   const a=document.createElement("span");a.textContent=String(h.text||"");
+   const b=document.createElement("small");b.textContent=String(h.at||"");
+   row.append(a,b);$("history").append(row);
+  }
+ }
+}
+function reset(){
+ if(!confirm("V101の航路データだけを初期化します。他バージョンのデータは変更しません。よろしいですか？"))return;
+ state={routes:[],nextId:1,completedCount:0,history:[]};
+ save();render();msg("V101データを初期化しました。");
+}
+$("addRoute").addEventListener("click",addRoute);
+$("startBtn").addEventListener("click",startRoute);
+$("completeBtn").addEventListener("click",completeRoute);
+$("cancelBtn").addEventListener("click",cancelRoute);
+$("refreshBtn").addEventListener("click",()=>{load();render();msg("データを更新しました。");});
+$("resetBtn").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
