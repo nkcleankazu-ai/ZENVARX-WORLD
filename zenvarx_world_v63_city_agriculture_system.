@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V63 — City Agriculture System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V63</b><span>CITY AGRICULTURE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>農業都市マップ</h3>
+<div id="map"></div>
+<p class="muted">農地を開拓し、作物を育て、収穫して街の食料供給を支えよう。</p>
+</div>
+<div class="panel">
+<h3>農業施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>農業都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>農業評価</small><strong id="rating">0</strong></div>
+<div class="stat"><small>作物在庫</small><strong id="stock">0</strong></div>
+<div class="stat"><small>生産能力</small><strong id="production">0</strong></div>
+<div class="stat"><small>農業収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openSelected()">農地・施設を稼働</button>
+<button class="wide" onclick="closeSelected()">稼働停止</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>農業管理</h3>
+<div class="buttons">
+<button onclick="plantCrops()">作物を植える</button>
+<button onclick="harvestCrops()">作物を収穫</button>
+<button onclick="researchCrops()">品種改良</button>
+<button onclick="sellCrops()">作物を販売</button>
+<button class="wide" onclick="showReport()">農業都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">農業都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ field:{name:"一般農地",icon:"🌾",cost:500,output:30},
+ greenhouse:{name:"大型温室",icon:"🥬",cost:1100,output:55},
+ orchard:{name:"果樹園",icon:"🍎",cost:850,output:40},
+ rice:{name:"水田",icon:"🌾",cost:750,output:45},
+ livestock:{name:"畜産牧場",icon:"🐄",cost:1300,output:60},
+ farmLab:{name:"農業研究所",icon:"🔬",cost:1600,output:0}
+};
+let data={money:5000,day:1,agriculture:{}};
+let selected=null,mode="select",message="農業都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.agriculture&&typeof data.agriculture==="object"?data.agriculture:{};
+ data.agriculture={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,n(f.level)||1),condition:Math.max(0,Math.min(100,n(f.condition??100))),open:!!f.open})):[],
+  stock:Math.max(0,n(o.stock)),
+  planted:Math.max(0,n(o.planted)),
+  rating:Math.max(0,n(o.rating)),
+  research:Math.max(0,n(o.research)),
+  totalHarvested:Math.max(0,n(o.totalHarvested)),
+  totalSold:Math.max(0,n(o.totalSold)),
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  lastIncome:Math.max(0,n(o.lastIncome))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。");}
+}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.agriculture.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.communications&&data.communications.facilities,data.internetService&&data.internetService.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const a=data.agriculture;
+ let output=0;
+ facilities().forEach(f=>{
+  if(f.open&&TYPES[f.type].output>0){
+   output+=TYPES[f.type].output*Math.max(1,n(f.level))*Math.max(0,n(f.condition))/100;
+  }
+ });
+ const researchBonus=1+Math.min(0.5,a.research*0.05);
+ const production=Math.floor(output*researchBonus);
+ a.rating=Math.floor(facilities().filter(f=>f.open).length*10+a.research*5);
+ return {production,rating:a.rating};
+}
+function render(){
+ const c=calculate();$("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));$("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("rating").textContent=c.rating;
+ $("stock").textContent=data.agriculture.stock;
+ $("production").textContent=c.production;
+ $("income").textContent=data.agriculture.lastIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>基本生産："+t.output*f.level+"個/日";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=f?f.id:null;render();if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"agri_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=400*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("農業施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("施設を修理しました。");
+}
+function openSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに稼働中です。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を稼働開始しました。");
+}
+function closeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(!f.open){notify("すでに停止中です。");return;}
+ f.open=false;save();render();notify("施設を停止しました。");
+}
+function plantCrops(){
+ const c=calculate(),a=data.agriculture,cost=100;
+ if(c.production<=0){notify("稼働中の農地がありません。");return;}
+ if(data.money<cost){notify("種・肥料の購入費用が足りません。");return;}
+ data.money-=cost;a.planted+=c.production;
+ save();render();notify(c.production+"個分の作物を植えました。翌日以降に収穫できます。");
+}
+function harvestCrops(){
+ const a=data.agriculture;
+ if(a.planted<=0){notify("収穫できる作物がありません。");return;}
+ const amount=a.planted;
+ a.stock+=amount;a.planted=0;a.totalHarvested+=amount;
+ save();render();notify(amount+"個の作物を収穫しました。");
+}
+function researchCrops(){
+ const a=data.agriculture,cost=700+a.research*400;
+ if(data.money<cost){notify("研究費用が足りません。");return;}
+ if(!facilities().some(f=>f.type==="farmLab")){notify("先に農業研究所を建設してください。");return;}
+ data.money-=cost;a.research++;
+ save();render();notify("品種改良を研究しました。生産効率が向上しました。");
+}
+function sellCrops(){
+ const a=data.agriculture,amount=Math.min(50,a.stock);
+ if(amount<=0){notify("販売できる作物がありません。");return;}
+ const revenue=amount*12;
+ a.stock-=amount;a.totalSold+=amount;a.totalIncome+=revenue;a.lastIncome=revenue;
+ data.money+=revenue;save();render();notify(amount+"個を販売し、"+revenue+"Gを獲得しました。");
+}
+function advanceDay(){
+ const a=data.agriculture;data.day++;
+ facilities().forEach(f=>f.condition=Math.max(0,f.condition-(f.open?2:1)));
+ const c=calculate(),upkeep=facilities().filter(f=>f.open).length*12;
+ data.money=Math.max(0,data.money-upkeep);
+ if(a.planted>0){
+  const ready=Math.min(a.planted,Math.max(1,c.production));
+  a.stock+=ready;a.planted-=ready;
+ }
+ a.lastIncome=0;
+ save();render();
+ notify("1日経過。作物が成長しました。維持費："+upkeep+"G。");
+}
+function showReport(){
+ const a=data.agriculture,c=calculate();
+ notify("【農業都市レポート】\n"+
+ "農業施設："+facilities().length+"件\n稼働施設："+facilities().filter(f=>f.open).length+"件\n"+
+ "生産能力："+c.production+"個/日\n植付中："+a.planted+"個\n作物在庫："+a.stock+"個\n"+
+ "農業評価："+c.rating+"\n品種改良レベル："+a.research+"\n累計収穫："+a.totalHarvested+
+ "個\n累計販売："+a.totalSold+"個\n累計収益："+a.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
