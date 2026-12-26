@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V58 — City Culture System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#254333;border:1px solid #385744;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V58</b><span>CITY CULTURE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>文化・芸術都市マップ</h3>
+<div id="map"></div>
+<p class="muted">文化施設を建設し、芸術・音楽・歴史を育てて都市の魅力を高めよう。</p>
+</div>
+<div class="panel">
+<h3>文化施設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>文化都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>文化レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>文化評価</small><strong id="rating">0</strong></div>
+<div class="stat"><small>来場者</small><strong id="visitors">0人</strong></div>
+<div class="stat"><small>文化収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="openFacility()">施設を開館</button>
+<button class="wide" onclick="closeFacility()">施設を休館</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>文化振興政策</h3>
+<div class="buttons">
+<button onclick="holdFestival()">文化祭を開催</button>
+<button onclick="supportArtists()">芸術家を支援</button>
+<button onclick="researchCulture()">文化研究</button>
+<button onclick="collectIncome()">収益を回収</button>
+<button class="wide" onclick="showReport()">文化レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">文化都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2";
+const N=13;
+const TYPES={
+ museum:{name:"総合博物館",icon:"🏛️",cost:1100,visitors:100,culture:15,income:45},
+ art:{name:"美術館",icon:"🖼️",cost:900,visitors:80,culture:18,income:40},
+ theater:{name:"劇場",icon:"🎭",cost:1000,visitors:120,culture:16,income:55},
+ music:{name:"音楽ホール",icon:"🎼",cost:950,visitors:110,culture:17,income:50},
+ library:{name:"文化図書館",icon:"📚",cost:700,visitors:70,culture:13,income:25},
+ heritage:{name:"歴史文化館",icon:"🏯",cost:1300,visitors:90,culture:22,income:35}
+};
+let data={
+ money:5000,day:1,
+ culture:{
+ facilities:[],level:1,rating:0,visitors:0,
+ totalIncome:0,lastIncome:0,
+ festivals:0,artistSupport:0,research:0
+ }};
+let selected=null,mode="select",message="文化都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+
+function normalize(){
+ const old=data.culture&&typeof data.culture==="object"?data.culture:{};
+ data.culture={
+  facilities:Array.isArray(old.facilities)?old.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))):[],
+  level:Math.max(1,n(old.level)||1),
+  rating:Math.max(0,n(old.rating)),
+  visitors:Math.max(0,n(old.visitors)),
+  totalIncome:Math.max(0,n(old.totalIncome)),
+  lastIncome:Math.max(0,n(old.lastIncome)),
+  festivals:Math.max(0,n(old.festivals)),
+  artistSupport:Math.max(0,n(old.artistSupport)),
+  research:Math.max(0,n(old.research))
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const saved=JSON.parse(raw);
+   if(saved&&typeof saved==="object")data={...data,...saved};
+  }
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){notify("保存に失敗しました。");}
+}
+function notify(s){message=s;$("message").textContent=s;}
+function facilities(){return data.culture.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+  data.buildings,data.structures,
+  data.housing&&data.housing.homes,
+  data.housing&&data.housing.facilities,
+  data.education&&data.education.facilities,
+  data.healthcare&&data.healthcare.facilities,
+  data.security&&data.security.facilities,
+  data.disaster&&data.disaster.facilities,
+  data.tourism&&data.tourism.facilities,
+  data.waterSystem&&data.waterSystem.facilities,
+  data.energySystem&&data.energySystem.facilities,
+  data.wasteSystem&&data.wasteSystem.facilities,
+  data.communications&&data.communications.facilities,
+  data.internetService&&data.internetService.facilities,
+  data.financialSystem&&data.financialSystem.facilities,
+  data.employment&&data.employment.facilities,
+  data.welfare&&data.welfare.facilities,
+  data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function calculate(){
+ const c=data.culture;
+ let rating=0,visitors=0,income=0;
+ facilities().forEach(f=>{
+  const t=TYPES[f.type];
+  const condition=Math.max(0,Math.min(100,n(f.condition??100)))/100;
+  const level=Math.max(1,n(f.level)||1);
+  if(f.open){
+   rating+=t.culture*level*condition;
+   visitors+=t.visitors*level*condition;
+   income+=t.income*level*condition;
+  }
+ });
+ c.rating=Math.round(rating+c.festivals*2+c.artistSupport*1.5+c.research*3);
+ c.visitors=Math.floor(visitors*(1+c.research*.03));
+ return {rating:c.rating,visitors:c.visitors,income:Math.floor(income)};
+}
+function render(){
+ const c=calculate();
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){
+   el.textContent=TYPES[f.type].icon;
+   if(f.id===selected)el.classList.add("selected");
+   el.title=TYPES[f.type].name+(f.open?"・開館中":"・休館中");
+  }
+  el.addEventListener("click",()=>clickCell(x,y));
+  $("map").appendChild(el);
+ }
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("level").textContent=data.culture.level;
+ $("rating").textContent=c.rating;
+ $("visitors").textContent=c.visitors+"人";
+ $("income").textContent=data.culture.lastIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;
+ $("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ const t=TYPES[f.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>"+
+ "レベル："+f.level+"<br>"+
+ "耐久度："+Math.round(n(f.condition??100))+"%<br>"+
+ "状態："+(f.open?"開館中":"休館中")+"<br>"+
+ "基本来場者："+t.visitors*f.level+"人";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");
+   notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const f=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);
+  mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+  return;
+ }
+ selected=f?f.id:null;
+ render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];
+ if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"culture_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);
+ selected=f.id;
+ save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const cost=400*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;
+ f.condition=Math.min(100,n(f.condition)+10);
+ save();render();notify("文化施設をレベル"+f.level+"に強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f)return;
+ const condition=n(f.condition??100);
+ if(condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-condition)*3);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;
+ save();render();notify("文化施設を修理しました。");
+}
+function openFacility(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(f.open){notify("すでに開館しています。");return;}
+ f.open=true;save();render();notify(TYPES[f.type].name+"を開館しました。");
+}
+function closeFacility(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ if(!f.open){notify("すでに休館しています。");return;}
+ f.open=false;save();render();notify(TYPES[f.type].name+"を休館しました。");
+}
+function holdFestival(){
+ const cost=800;
+ if(data.money<cost){notify("文化祭の開催には800G必要です。");return;}
+ data.money-=cost;
+ data.culture.festivals++;
+ data.culture.rating+=2;
+ save();render();notify("都市文化祭を開催しました。街の知名度が上がりました。");
+}
+function supportArtists(){
+ const c=data.culture,cost=500+c.artistSupport*250;
+ if(data.money<cost){notify("芸術家支援には"+cost+"G必要です。");return;}
+ data.money-=cost;c.artistSupport++;
+ save();render();notify("芸術家への支援を実施しました。");
+}
+function researchCulture(){
+ const c=data.culture,cost=700+c.research*400;
+ if(data.money<cost){notify("文化研究には"+cost+"G必要です。");return;}
+ data.money-=cost;c.research++;c.level++;
+ save();render();notify("文化研究が進みました。文化レベル："+c.level);
+}
+function collectIncome(){
+ const c=data.culture,r=calculate();
+ if(r.income<=0){notify("開館中の施設がありません。");return;}
+ data.money+=r.income;c.totalIncome+=r.income;c.lastIncome=r.income;
+ save();render();notify("文化事業の収益 "+r.income+"G を回収しました。");
+}
+function advanceDay(){
+ const c=data.culture;
+ data.day++;
+ facilities().forEach(f=>{
+  f.condition=Math.max(0,n(f.condition??100)-(f.open?2:1));
+ });
+ const result=calculate();
+ const upkeep=facilities().filter(f=>f.open).length*12;
+ const income=Math.floor(result.income*.5);
+ data.money+=income;
+ data.money=Math.max(0,data.money-upkeep);
+ c.lastIncome=income;
+ c.totalIncome+=income;
+ save();render();
+ notify("1日経過。文化施設収益："+income+"G、運営費："+upkeep+"G。");
+}
+function showReport(){
+ const c=data.culture,r=calculate();
+ notify("【都市文化レポート】\n"+
+ "文化施設："+facilities().length+"館\n"+
+ "開館施設："+facilities().filter(f=>f.open).length+"館\n"+
+ "文化レベル："+c.level+"\n"+
+ "文化評価："+r.rating+"\n"+
+ "来場者："+r.visitors+"人\n"+
+ "文化祭開催："+c.festivals+"回\n"+
+ "芸術家支援："+c.artistSupport+"回\n"+
+ "文化研究："+c.research+"\n"+
+ "累計収益："+c.totalIncome+"G");
+}
+load();
+setupButtons();
+render();
+$("message").textContent=message;
+</script>
+</body>
+</html>
