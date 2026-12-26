@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V79 — Smart City Management</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#eaf2ff;font-family:system-ui,-apple-system,sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516d}
+h1{font-size:20px;margin:0 0 5px}
+.sub{font-size:12px;color:#9bb1ca}
+main{padding:14px;max-width:1000px;margin:auto}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat,.panel{background:#192c42;border:1px solid #304963;border-radius:12px;padding:12px}
+.stat small{color:#9bb1ca}
+.stat strong{display:block;font-size:22px;margin-top:4px}
+.panel{margin-top:12px}
+h2{font-size:16px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+button{border:1px solid #45617e;background:#263f59;color:white;border-radius:9px;padding:11px;font-size:13px;font-weight:600}
+button:active{background:#426889}
+button:disabled{opacity:.4}
+.actions{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.item{background:#20364d;border-radius:9px;padding:10px;font-size:13px}
+.item b{display:block;margin-bottom:5px}
+.muted{color:#9bb1ca;font-size:12px}
+.good{color:#75e0ad}
+.warn{color:#ffca73}
+.bad{color:#ff8585}
+.bar{height:9px;background:#30465c;border-radius:10px;overflow:hidden;margin:6px 0 12px}
+.bar span{display:block;height:100%;background:#53c6a0;width:0}
+.log{font-size:12px;line-height:1.7;color:#b8cce0;max-height:180px;overflow:auto}
+footer{text-align:center;padding:20px;color:#7890aa;font-size:11px}
+@media(min-width:650px){.stats{grid-template-columns:repeat(4,1fr)}.grid{grid-template-columns:repeat(3,1fr)}.actions{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V79</h1>
+<div class="sub">SMART CITY INTEGRATED MANAGEMENT SYSTEM</div>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><small>都市資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>スマートポイント</small><strong id="points">0</strong></div>
+<div class="stat"><small>稼働センサー</small><strong id="sensors">0 / 0</strong></div>
+<div class="stat"><small>都市稼働率</small><strong id="efficiency">0%</strong></div>
+</section>
+
+<section class="panel">
+<h2>📡 スマートシティ設備</h2>
+<div class="grid" id="facilities"></div>
+</section>
+
+<section class="panel">
+<h2>📊 都市インフラ状況</h2>
+<div id="metrics"></div>
+</section>
+
+<section class="panel">
+<h2>🧠 統合制御アクション</h2>
+<div class="actions">
+<button onclick="buildFacility('sensor')">📡 センサー網を建設 500G</button>
+<button onclick="buildFacility('network')">🌐 通信中枢を建設 1200G</button>
+<button onclick="buildFacility('control')">🖥️ 統合管制室を建設 1800G</button>
+<button onclick="buildFacility('traffic')">🚦 交通AI設備を建設 900G</button>
+<button onclick="buildFacility('energy')">⚡ 電力最適化設備 1000G</button>
+<button onclick="buildFacility('water')">💧 水道監視設備 800G</button>
+<button onclick="runOptimization()">⚙️ 都市全体を最適化</button>
+<button onclick="runInspection()">🔍 インフラ点検</button>
+<button onclick="collectIncome()">💰 収益を回収</button>
+<button onclick="advanceDay()">📅 1日進める</button>
+<button onclick="resetAutomation()">🔄 制御データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>🚨 都市アラート</h2>
+<div id="alerts" class="log"></div>
+</section>
+
+<section class="panel">
+<h2>📜 運用履歴</h2>
+<div id="history" class="log"></div>
+</section>
+</main>
+<footer>ZENVARX WORLD · V79 SMART CITY SYSTEM</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+
+const TYPES={
+ sensor:{name:"環境センサー網",icon:"📡",cost:500,maintenance:8,capacity:12},
+ network:{name:"通信中枢",icon:"🌐",cost:1200,maintenance:18,capacity:25},
+ control:{name:"統合管制室",icon:"🖥️",cost:1800,maintenance:25,capacity:30},
+ traffic:{name:"交通AI設備",icon:"🚦",cost:900,maintenance:12,capacity:18},
+ energy:{name:"電力最適化設備",icon:"⚡",cost:1000,maintenance:14,capacity:20},
+ water:{name:"水道監視設備",icon:"💧",cost:800,maintenance:10,capacity:15}
+};
+
+let data={};
+let smart={
+ facilities:[],
+ points:0,
+ level:1,
+ efficiency:0,
+ totalOptimizations:0,
+ totalInspections:0,
+ totalIncome:0,
+ lastIncome:0,
+ history:[],
+ alerts:[]
+};
+
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const parsed=JSON.parse(raw);
+   if(parsed&&typeof parsed==="object")data=parsed;
+  }
+ }catch(e){}
+ if(!data||typeof data!=="object")data={};
+ if(!Number.isFinite(data.money))data.money=5000;
+ if(!Number.isFinite(data.day))data.day=1;
+ if(!data.smartCity||typeof data.smartCity!=="object")data.smartCity={};
+ smart=Object.assign(smart,data.smartCity);
+ if(!Array.isArray(smart.facilities))smart.facilities=[];
+ if(!Array.isArray(smart.history))smart.history=[];
+ if(!Array.isArray(smart.alerts))smart.alerts=[];
+ save();
+}
+
+function save(){
+ data.smartCity=smart;
+ try{localStorage.setItem(KEY,JSON.stringify(data));}
+ catch(e){log("保存容量に余裕がありません。");}
+}
+
+function log(message){
+ smart.history.unshift("DAY "+data.day+"： "+message);
+ smart.history=smart.history.slice(0,40);
+}
+
+function alertMessage(message,type){
+ smart.alerts.unshift({message,type,day:data.day});
+ smart.alerts=smart.alerts.slice(0,20);
+}
+
+function money(n){
+ return Math.floor(n).toLocaleString("ja-JP")+" G";
+}
+
+function count(type){
+ return smart.facilities.filter(f=>f.type===type).length;
+}
+
+function activeCount(){
+ return smart.facilities.filter(f=>f.active).length;
+}
+
+function sensorCapacity(){
+ return smart.facilities.filter(f=>f.active).reduce((sum,f)=>{
+  return sum+TYPES[f.type].capacity*f.level;
+ },0);
+}
+
+function networkCapacity(){
+ return count("network")*25;
+}
+
+function controlCapacity(){
+ return count("control")*30;
+}
+
+function calculateEfficiency(){
+ const total=smart.facilities.length;
+ if(total===0)return 0;
+ const active=activeCount();
+ const coverage=Math.min(100,Math.floor(sensorCapacity()/Math.max(1,total*10)*100));
+ const control=count("control")>0?100:40;
+ const network=count("network")>0?100:50;
+ return Math.max(0,Math.min(100,Math.floor(
+  active/total*45+coverage*.25+control*.15+network*.15
+ )));
+}
+
+function buildFacility(type){
+ const spec=TYPES[type];
+ if(!spec)return;
+ if(data.money<spec.cost){
+  alert("資金が足りません。");
+  return;
+ }
+ data.money-=spec.cost;
+ const facility={
+  id:Date.now()+Math.floor(Math.random()*10000),
+  type,
+  level:1,
+  active:true,
+  condition:100
+ };
+ smart.facilities.push(facility);
+ smart.points+=5;
+ log(spec.name+"を建設しました。");
+ alertMessage(spec.name+"が新設されました。","good");
+ save();
+ render();
+}
+
+function upgradeFacility(id){
+ const f=smart.facilities.find(x=>x.id===id);
+ if(!f)return;
+ const cost=500*f.level;
+ if(data.money<cost){
+  alert("資金が足りません。");
+  return;
+ }
+ data.money-=cost;
+ f.level++;
+ f.condition=Math.min(100,f.condition+10);
+ smart.points+=10;
+ log(TYPES[f.type].name+"をレベル"+f.level+"に強化しました。");
+ save();
+ render();
+}
+
+function toggleFacility(id){
+ const f=smart.facilities.find(x=>x.id===id);
+ if(!f)return;
+ f.active=!f.active;
+ log(TYPES[f.type].name+(f.active?"を稼働":"を停止")+"しました。");
+ save();
+ render();
+}
+
+function repairFacility(id){
+ const f=smart.facilities.find(x=>x.id===id);
+ if(!f)return;
+ const cost=Math.ceil((100-f.condition)*5);
+ if(cost<=0){
+  alert("修理の必要はありません。");
+  return;
+ }
+ if(data.money<cost){
+  alert("修理資金が足りません。");
+  return;
+ }
+ data.money-=cost;
+ f.condition=100;
+ log(TYPES[f.type].name+"を修理しました。");
+ alertMessage(TYPES[f.type].name+"の修理が完了しました。","good");
+ save();
+ render();
+}
+
+function runOptimization(){
+ if(smart.facilities.length===0){
+  alert("先にスマート設備を建設してください。");
+  return;
+ }
+ const hasControl=smart.facilities.some(f=>f.type==="control"&&f.active);
+ const hasNetwork=smart.facilities.some(f=>f.type==="network"&&f.active);
+ if(!hasControl||!hasNetwork){
+  alert("統合管制室と通信中枢を稼働させてください。");
+  return;
+ }
+ const active=activeCount();
+ const cost=active*15;
+ if(data.money<cost){
+  alert("最適化に必要な資金が足りません。");
+  return;
+ }
+ data.money-=cost;
+ let gain=active*12+sensorCapacity();
+ if(smart.facilities.some(f=>f.type==="traffic"&&f.active))gain+=30;
+ if(smart.facilities.some(f=>f.type==="energy"&&f.active))gain+=30;
+ if(smart.facilities.some(f=>f.type==="water"&&f.active))gain+=20;
+ smart.points+=gain;
+ smart.totalOptimizations++;
+ smart.efficiency=calculateEfficiency();
+ const reward=Math.floor(gain*2+smart.efficiency*3);
+ smart.lastIncome+=reward;
+ log("都市最適化完了。ポイント+"+gain+"、収益+"+money(reward));
+ alertMessage("都市最適化が完了しました。","good");
+ save();
+ render();
+}
+
+function runInspection(){
+ if(smart.facilities.length===0){
+  alert("点検対象の設備がありません。");
+  return;
+ }
+ const cost=smart.facilities.length*10;
+ if(data.money<cost){
+  alert("点検費用が足りません。");
+  return;
+ }
+ data.money-=cost;
+ smart.totalInspections++;
+ let repaired=0;
+ smart.facilities.forEach(f=>{
+  if(f.condition<75){
+   f.condition=Math.min(100,f.condition+20);
+   repaired++;
+  }
+ });
+ smart.points+=smart.facilities.length*3;
+ if(repaired>0){
+  alertMessage(repaired+"施設の状態を改善しました。","good");
+ }
+ log("全設備点検を実施。"+repaired+"施設を改善しました。");
+ save();
+ render();
+}
+
+function collectIncome(){
+ if(smart.lastIncome<=0){
+  alert("回収できる収益はありません。");
+  return;
+ }
+ const amount=smart.lastIncome;
+ data.money+=amount;
+ smart.totalIncome+=amount;
+ smart.lastIncome=0;
+ log("スマートシティ収益 "+money(amount)+" を回収しました。");
+ save();
+ render();
+}
+
+function advanceDay(){
+ data.day++;
+ let upkeep=0;
+ smart.facilities.forEach(f=>{
+  if(f.active){
+   const spec=TYPES[f.type];
+   upkeep+=spec.maintenance*f.level;
+   f.condition=Math.max(0,f.condition-2);
+   if(f.condition===0){
+    f.active=false;
+    alertMessage(TYPES[f.type].name+"が故障しました。","bad");
+   }
+  }
+ });
+ data.money-=upkeep;
+ let daily=0;
+ const efficiency=calculateEfficiency();
+ if(efficiency>=40){
+  daily=Math.floor(efficiency*2+activeCount()*10);
+  smart.lastIncome+=daily;
+ }
+ smart.efficiency=efficiency;
+ log("日次処理。維持費 "+money(upkeep)+"、自動収益 "+money(daily));
+ if(data.money<0){
+  alertMessage("都市資金がマイナスです。設備の維持費を確認してください。","bad");
+ }else{
+  alertMessage("新しい都市運営日が始まりました。","good");
+ }
+ save();
+ render();
+}
+
+function resetAutomation(){
+ if(!confirm("スマートシティ設備とポイントを初期化しますか？都市資金や他のシステムは変更しません。"))return;
+ smart={
+  facilities:[],
+  points:0,
+  level:1,
+  efficiency:0,
+  totalOptimizations:0,
+  totalInspections:0,
+  totalIncome:0,
+  lastIncome:0,
+  history:[],
+  alerts:[]
+ };
+ log("スマートシティ制御データを初期化しました。");
+ save();
+ render();
+}
+
+function renderFacilities(){
+ const root=document.getElementById("facilities");
+ root.innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const spec=TYPES[type];
+  const owned=count(type);
+  const el=document.createElement("div");
+  el.className="item";
+  el.innerHTML="<b>"+spec.icon+" "+spec.name+"</b>"+
+   "保有数："+owned+"<br>"+
+   "<span class='muted'>建設費："+money(spec.cost)+"</span>";
+  root.appendChild(el);
+ });
+ smart.facilities.forEach(f=>{
+  const spec=TYPES[f.type];
+  const el=document.createElement("div");
+  el.className="item";
+  const status=f.active?"<span class='good'>稼働中</span>":"<span class='warn'>停止中</span>";
+  el.innerHTML="<b>"+spec.icon+" "+spec.name+"</b>"+
+   "Lv."+f.level+" / 状態 "+f.condition+"%<br>"+status+
+   "<div class='bar'><span style='width:"+f.condition+"%'></span></div>"+
+   "<div class='actions'>"+
+   "<button data-action='upgrade' data-id='"+f.id+"'>強化 "+money(500*f.level)+"</button>"+
+   "<button data-action='toggle' data-id='"+f.id+"'>"+(f.active?"停止":"稼働")+"</button>"+
+   "<button data-action='repair' data-id='"+f.id+"'>修理</button>"+
+   "</div>";
+  root.appendChild(el);
+ });
+}
+
+function renderMetrics(){
+ const e=calculateEfficiency();
+ const active=activeCount();
+ const total=smart.facilities.length;
+ const values=[
+  ["設備稼働率",total?Math.floor(active/total*100):0],
+  ["都市統合効率",e],
+  ["センサー情報カバー率",Math.min(100,Math.floor(sensorCapacity()/Math.max(1,total*10)*100))],
+  ["通信接続状況",count("network")>0?100:0],
+  ["統合制御状況",count("control")>0?100:0]
+ ];
+ document.getElementById("metrics").innerHTML=values.map(v=>
+  "<div class='muted'>"+v[0]+"："+v[1]+"%</div>"+
+  "<div class='bar'><span style='width:"+v[1]+"%'></span></div>"
+ ).join("")+
+ "<div class='muted'>最適化実行："+smart.totalOptimizations+"回</div>"+
+ "<div class='muted'>点検実施："+smart.totalInspections+"回</div>"+
+ "<div class='muted'>累計収益："+money(smart.totalIncome)+"</div>"+
+ "<div class='muted'>未回収収益："+money(smart.lastIncome)+"</div>";
+}
+
+function renderAlerts(){
+ const root=document.getElementById("alerts");
+ if(!smart.alerts.length){
+  root.textContent="現在、登録されたアラートはありません。";
+  return;
+ }
+ root.innerHTML=smart.alerts.map(a=>{
+  const cls=a.type==="bad"?"bad":a.type==="warn"?"warn":"good";
+  return "<div class='"+cls+"'>DAY "+a.day+"： "+a.message+"</div>";
+ }).join("");
+}
+
+function renderHistory(){
+ const root=document.getElementById("history");
+ root.innerHTML=smart.history.length?
+  smart.history.map(x=>"<div>"+x+"</div>").join(""):
+  "まだ運用履歴はありません。";
+}
+
+function render(){
+ document.getElementById("money").textContent=money(data.money);
+ document.getElementById("points").textContent=smart.points.toLocaleString("ja-JP");
+ document.getElementById("sensors").textContent=
+  sensorCapacity()+" / "+smart.facilities.length*10;
+ document.getElementById("efficiency").textContent=calculateEfficiency()+"%";
+ renderFacilities();
+ renderMetrics();
+ renderAlerts();
+ renderHistory();
+}
+
+document.getElementById("facilities").addEventListener("click",function(event){
+ const button=event.target.closest("button[data-action]");
+ if(!button)return;
+ const id=Number(button.dataset.id);
+ if(button.dataset.action==="upgrade")upgradeFacility(id);
+ if(button.dataset.action==="toggle")toggleFacility(id);
+ if(button.dataset.action==="repair")repairFacility(id);
+});
+
+load();
+render();
+</script>
+</body>
+</html>
