@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V85 — Delivery Missions</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #314963}
+h1{font-size:21px;margin:0 0 5px}
+.sub,.muted{font-size:12px;color:#9eb4ca}
+main{max-width:900px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #304963;border-radius:14px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat{background:#223a53;padding:11px;border-radius:10px}
+.stat small{display:block;color:#9eb4ca;font-size:11px}
+.stat strong{font-size:20px}
+.item{background:#213951;border-radius:10px;padding:12px;margin:8px 0}
+button,select{background:#315879;color:white;border:0;border-radius:9px;padding:10px 12px;font-size:13px}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+button.green{background:#26765d}
+button.secondary{background:#46566b}
+button.danger{background:#873d48}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.tag{font-size:11px;background:#315879;border-radius:20px;padding:4px 8px;display:inline-block}
+.bar{height:8px;background:#0d1b2a;border-radius:8px;overflow:hidden;margin:7px 0}
+.bar span{display:block;height:100%;background:#51b99b}
+footer{text-align:center;color:#7189a2;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V85</h1>
+<div class="sub">DELIVERY MISSIONS · 配送ミッション管理</div>
+</header>
+<main>
+<section class="panel">
+<h2>配送事業ステータス</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0</strong></div>
+<div class="stat"><small>保有車両</small><strong id="vehicles">0</strong></div>
+<div class="stat"><small>完了ミッション</small><strong id="completed">0</strong></div>
+<div class="stat"><small>累計報酬</small><strong id="earned">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>配送依頼</h2>
+<div class="muted">依頼を選択して、対応する車両で配送を開始します。</div>
+<div id="missions"></div>
+</section>
+
+<section class="panel">
+<h2>車両選択</h2>
+<div id="fleet"></div>
+</section>
+
+<section class="panel">
+<h2>進行中の配送</h2>
+<div id="active"></div>
+</section>
+
+<section class="panel">
+<h2>配送履歴</h2>
+<div id="history"></div>
+</section>
+
+<section class="panel">
+<h2>管理</h2>
+<div class="row">
+<button onclick="refreshMissions()">新しい依頼を発行</button>
+<button class="secondary" onclick="saveGame()">保存</button>
+<button class="danger" onclick="resetMissions()">V85データ初期化</button>
+</div>
+</section>
+</main>
+<footer>ZENVARX WORLD · V85 DELIVERY MISSIONS</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const VEHICLE_KEY="vehicleFleetV84";
+
+const vehicleSpecs={
+ truck:{name:"大型輸送トラック",capacity:100},
+ van:{name:"配送バン",capacity:45},
+ electric:{name:"電動配送車",capacity:55},
+ utility:{name:"作業車",capacity:60}
+};
+
+const destinations=["北部拠点","南部拠点","東部拠点","西部拠点","中央倉庫"];
+const cargoTypes=["木材","石材","金属","食料","エネルギー"];
+
+let state={
+ missions:[],
+ active:[],
+ history:[],
+ completed:0,
+ earned:0,
+ nextId:1,
+ selectedVehicle:null
+};
+
+function rootData(){
+ try{
+  const value=JSON.parse(localStorage.getItem(KEY)||"{}");
+  return value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ }catch(e){return {};}
+}
+
+function money(){
+ const root=rootData();
+ return Number.isFinite(root.money)?root.money:0;
+}
+
+function setMoney(value){
+ const root=rootData();
+ root.money=value;
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){alert("資金を保存できませんでした。");}
+}
+
+function vehicleData(){
+ const saved=rootData()[VEHICLE_KEY];
+ if(!saved||typeof saved!=="object")return [];
+ return Array.isArray(saved.vehicles)?saved.vehicles:[];
+}
+
+function saveGame(){
+ const root=rootData();
+ root.deliveryMissionsV85={
+  missions:state.missions,
+  active:state.active,
+  history:state.history,
+  completed:state.completed,
+  earned:state.earned,
+  nextId:state.nextId
+ };
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){alert("保存できませんでした。");}
+}
+
+function loadGame(){
+ const saved=rootData().deliveryMissionsV85;
+ if(!saved||typeof saved!=="object")return;
+ if(Array.isArray(saved.missions))state.missions=saved.missions;
+ if(Array.isArray(saved.active))state.active=saved.active;
+ if(Array.isArray(saved.history))state.history=saved.history;
+ if(Number.isFinite(saved.completed))state.completed=saved.completed;
+ if(Number.isFinite(saved.earned))state.earned=saved.earned;
+ if(Number.isFinite(saved.nextId))state.nextId=saved.nextId;
+}
+
+function addHistory(message){
+ state.history.unshift(message);
+ state.history=state.history.slice(0,30);
+}
+
+function refreshMissions(){
+ if(state.missions.some(m=>m.status==="available")){
+  if(!confirm("未受注の依頼を入れ替えますか？"))return;
+ }
+ state.missions=Array.from({length:5},(_,i)=>{
+  const quantity=10+Math.floor(Math.random()*41);
+  const reward=quantity*(8+Math.floor(Math.random()*5));
+  return {
+   id:state.nextId++,
+   destination:destinations[Math.floor(Math.random()*destinations.length)],
+   cargo:cargoTypes[Math.floor(Math.random()*cargoTypes.length)],
+   quantity,
+   reward,
+   days:1+Math.floor(Math.random()*3),
+   status:"available"
+  };
+ });
+ addHistory("新しい配送依頼が発行されました。");
+ saveGame();
+ render();
+}
+
+function selectVehicle(id){
+ state.selectedVehicle=id;
+ render();
+}
+
+function acceptMission(id){
+ const mission=state.missions.find(m=>m.id===id&&m.status==="available");
+ if(!mission)return;
+ const vehicle=vehicleData().find(v=>v.id===state.selectedVehicle);
+ if(!vehicle){alert("先に使用する車両を選択してください。");return;}
+ if(vehicle.inUse){alert("この車両は別の業務で使用中です。");return;}
+ if(vehicle.condition<25){alert("車両の状態が悪すぎます。先に整備してください。");return;}
+ const spec=vehicleSpecs[vehicle.type];
+ if(!spec||spec.capacity<mission.quantity){
+  alert("この車両では積載量が不足します。");return;
+ }
+ const current=vehicleData();
+ const index=current.findIndex(v=>v.id===vehicle.id);
+ if(index<0)return;
+ current[index].inUse=true;
+ mission.status="accepted";
+ state.active.push({
+  missionId:mission.id,
+  vehicleId:vehicle.id,
+  remaining:mission.days,
+  progress:0
+ });
+ const root=rootData();
+ root[VEHICLE_KEY]={
+  ...(root[VEHICLE_KEY]||{}),
+  vehicles:current
+ };
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){alert("車両情報を保存できませんでした。");return;}
+ addHistory("配送受注："+mission.destination+" / "+mission.cargo);
+ saveGame();
+ render();
+}
+
+function advanceDelivery(){
+ if(!state.active.length){
+  alert("進行中の配送はありません。");return;
+ }
+ const vehicles=vehicleData();
+ const root=rootData();
+ const completedIds=[];
+ state.active.forEach(job=>{
+  job.remaining--;
+  job.progress=Math.min(100,job.progress+Math.ceil(100/(job.remaining+1)));
+  if(job.remaining<=0)completedIds.push(job.missionId);
+ });
+ completedIds.forEach(id=>{
+  const job=state.active.find(a=>a.missionId===id);
+  const mission=state.missions.find(m=>m.id===id);
+  if(!job||!mission)return;
+  const vehicle=vehicles.find(v=>v.id===job.vehicleId);
+  if(vehicle){
+   vehicle.inUse=false;
+   vehicle.distance=(Number(vehicle.distance)||0)+30;
+   vehicle.condition=Math.max(0,(Number(vehicle.condition)||0)-5);
+  }
+  mission.status="completed";
+  state.completed++;
+  state.earned+=mission.reward;
+  setMoney(money()+mission.reward);
+  addHistory(mission.destination+"への配送完了。報酬 "+mission.reward);
+ });
+ state.active=state.active.filter(a=>a.remaining>0);
+ root[VEHICLE_KEY]={
+  ...(root[VEHICLE_KEY]||{}),
+  vehicles
+ };
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){alert("車両情報を保存できませんでした。");}
+ saveGame();
+ render();
+}
+
+function resetMissions(){
+ if(!confirm("V85の配送データだけを初期化しますか？"))return;
+ const vehicles=vehicleData();
+ vehicles.forEach(v=>{v.inUse=false;});
+ const root=rootData();
+ root[VEHICLE_KEY]={
+  ...(root[VEHICLE_KEY]||{}),
+  vehicles
+ };
+ state={
+  missions:[],
+  active:[],
+  history:[],
+  completed:0,
+  earned:0,
+  nextId:1,
+  selectedVehicle:null
+ };
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){}
+ saveGame();
+ render();
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function render(){
+ document.getElementById("money").textContent=money().toLocaleString();
+ const vehicles=vehicleData();
+ document.getElementById("vehicles").textContent=vehicles.length;
+ document.getElementById("completed").textContent=state.completed;
+ document.getElementById("earned").textContent=state.earned.toLocaleString();
+
+ document.getElementById("fleet").innerHTML=vehicles.length?
+  vehicles.map(v=>{
+   const spec=vehicleSpecs[v.type];
+   if(!spec)return "";
+   const selected=v.id===state.selectedVehicle;
+   return `<div class="item">
+    <strong>#${v.id} ${spec.name}</strong>
+    <div class="muted">積載 ${spec.capacity} · 状態 ${Math.floor(v.condition)}%</div>
+    <span class="tag">${v.inUse?"使用中":v.condition<25?"整備必要":"使用可能"}</span>
+    <button ${v.inUse||v.condition<25?"disabled":""} onclick="selectVehicle(${v.id})">${selected?"選択中":"この車両を選択"}</button>
+   </div>`;
+  }).join("")
+  :"<div class='muted'>車両がありません。V84で車両を購入してください。</div>";
+
+ document.getElementById("missions").innerHTML=state.missions.length?
+  state.missions.map(m=>`
+   <div class="item">
+    <strong>${escapeHTML(m.destination)}への配送</strong>
+    <div class="muted">${escapeHTML(m.cargo)} ${m.quantity} · 所要 ${m.days}日 · 報酬 ${m.reward.toLocaleString()}</div>
+    <span class="tag">${m.status==="available"?"受注可能":m.status==="accepted"?"配送中":"完了"}</span>
+    ${m.status==="available"?`<button class="green" onclick="acceptMission(${m.id})">この依頼を受注</button>`:""}
+   </div>`).join("")
+  :"<div class='muted'>依頼はありません。新しい依頼を発行してください。</div>";
+
+ document.getElementById("active").innerHTML=state.active.length?
+  state.active.map(job=>{
+   const m=state.missions.find(x=>x.id===job.missionId);
+   if(!m)return "";
+   return `<div class="item">
+    <strong>${escapeHTML(m.destination)}へ配送中</strong>
+    <div class="muted">${escapeHTML(m.cargo)} ${m.quantity} · 残り ${job.remaining}日</div>
+    <div class="bar"><span style="width:${job.progress}%"></span></div>
+   </div>`;
+  }).join("")+
+  `<button class="green" style="width:100%" onclick="advanceDelivery()">配送を1日進める</button>`
+  :"<div class='muted'>進行中の配送はありません。</div>";
+
+ document.getElementById("history").innerHTML=state.history.length?
+  state.history.map(x=>`<div class="item">${escapeHTML(x)}</div>`).join("")
+  :"<div class='muted'>履歴はありません。</div>";
+}
+
+loadGame();
+if(!state.missions.length)refreshMissions();
+render();
+</script>
+</body>
+</html>
