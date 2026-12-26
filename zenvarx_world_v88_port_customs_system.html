@@ -1,0 +1,411 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V88 — Port & Customs</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px}
+button,select,input{font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff;max-width:100%}
+button{background:#24699b;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:180px;overflow:auto}
+.muted{font-size:12px;color:#9eb2c9}
+.bar{height:9px;background:#0b1928;border-radius:9px;overflow:hidden;margin-top:6px}
+.bar span{display:block;height:100%;background:#43a9df}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V88</h1>
+<p>PORT & CUSTOMS MANAGEMENT — 港湾・通関管理システム</p>
+</header>
+<main>
+<section class="panel">
+<h2>大陸経済状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>港湾レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>港湾収益累計</small><strong id="revenue">0</strong></div>
+<div class="stat"><small>保管貨物</small><strong id="cargo">0</strong></div>
+<div class="stat"><small>通関待ち</small><strong id="pending">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾施設</h2>
+<div class="item"><div><b>貨物ターミナル</b><small>貨物の受け入れ能力を増やす</small></div><span class="tag" id="terminalLevel">Lv.1</span></div>
+<div class="item"><div><b>通関センター</b><small>通関処理能力を増やす</small></div><span class="tag" id="customsLevel">Lv.1</span></div>
+<div class="item"><div><b>倉庫施設</b><small>港湾の貨物保管上限を増やす</small></div><span class="tag" id="warehouseLevel">Lv.1</span></div>
+<div class="controls">
+<button id="upgradeTerminal">ターミナル強化</button>
+<button id="upgradeCustoms">通関センター強化</button>
+<button id="upgradeWarehouse">倉庫拡張</button>
+</div>
+<p class="muted" id="upgradeInfo"></p>
+</section>
+
+<section class="panel">
+<h2>国際貨物の受け入れ</h2>
+<label for="country">出港国</label>
+<select id="country">
+<option value="north">北方連邦</option>
+<option value="south">南方共和国</option>
+<option value="east">東方諸島</option>
+<option value="west">西方王国</option>
+</select>
+<label for="resource">貨物の種類</label>
+<select id="resource">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="quantity">輸入数量</label>
+<input id="quantity" type="number" min="1" max="500" value="10">
+<div class="controls">
+<button id="receive">貨物を受け入れる</button>
+</div>
+<p class="muted" id="importInfo">数量と輸入費用を確認してください。</p>
+</section>
+
+<section class="panel">
+<h2>通関・貨物管理</h2>
+<div class="stats">
+<div class="stat"><small>処理可能件数 / 日</small><strong id="capacity">0</strong></div>
+<div class="stat"><small>現在の処理待ち</small><strong id="queue">0</strong></div>
+</div>
+<div class="bar"><span id="progress" style="width:0%"></span></div>
+<div class="controls">
+<button id="process">通関処理を実行</button>
+<button id="sell" class="secondary">貨物を国内販売</button>
+</div>
+<p class="muted" id="customsInfo"></p>
+</section>
+
+<section class="panel">
+<h2>港湾運営</h2>
+<div class="item"><div><b>港湾の運営費</b><small>日ごとの維持費</small></div><strong id="maintenance">0</strong></div>
+<div class="item"><div><b>通関手数料収入</b><small>処理した貨物から獲得</small></div><strong id="fees">0</strong></div>
+<div class="item"><div><b>貨物販売収入</b><small>国内販売による累計</small></div><strong id="sales">0</strong></div>
+<div class="controls">
+<button id="nextDay">1日進める</button>
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V88データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾保管在庫</h2>
+<div id="inventory"></div>
+</section>
+
+<section class="panel">
+<h2>運営記録</h2>
+<div class="log" id="logs">港湾管理システムを起動しました。</div>
+</section>
+</main>
+<footer>ZENVARX WORLD V88 · PORT & CUSTOMS MANAGEMENT</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const MODULE="portCustomsV88";
+const resources={
+ wood:{name:"木材",price:35},
+ stone:{name:"石材",price:30},
+ metal:{name:"金属",price:75},
+ food:{name:"食料",price:22},
+ energy:{name:"エネルギー",price:90}
+};
+const countries={
+ north:{name:"北方連邦",rate:1.12,tariff:.08},
+ south:{name:"南方共和国",rate:.88,tariff:.05},
+ east:{name:"東方諸島",rate:1.25,tariff:.12},
+ west:{name:"西方王国",rate:1.04,tariff:.07}
+};
+
+function loadRoot(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return {};
+  const data=JSON.parse(raw);
+  return data&&typeof data==="object"?data:{};
+ }catch(e){return {}}
+}
+let root=loadRoot();
+if(!root.inventory)root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function newState(){
+ return {
+  terminal:1,
+  customs:1,
+  warehouse:1,
+  cargo:{wood:0,stone:0,metal:0,food:0,energy:0},
+  queue:[],
+  revenue:0,
+  feeIncome:0,
+  salesIncome:0,
+  processed:0,
+  nextId:1,
+  logs:["V88港湾管理システムを開始しました。"]
+ };
+}
+let state=root[MODULE]&&typeof root[MODULE]==="object"
+ ?root[MODULE]:newState();
+
+function number(value){
+ return Math.floor(Number(value)||0);
+}
+function money(value){
+ return Math.floor(Number(value)||0).toLocaleString("ja-JP")+" G";
+}
+function capacity(){
+ return state.warehouse*250;
+}
+function totalCargo(){
+ return Object.values(state.cargo).reduce((a,b)=>a+number(b),0);
+}
+function queueCount(){
+ return state.queue.reduce((a,b)=>a+number(b.quantity),0);
+}
+function dailyCapacity(){
+ return state.customs*30;
+}
+function maintenance(){
+ return state.terminal*80+state.customs*60+state.warehouse*45;
+}
+function log(message){
+ state.logs.unshift("DAY "+root.day+"： "+message);
+ state.logs=state.logs.slice(0,35);
+}
+function save(){
+ root[MODULE]=state;
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。ストレージ容量を確認してください。");
+  return false;
+ }
+}
+function setMoney(value){
+ root.money=Math.max(0,number(value));
+}
+function resourceName(key){
+ return resources[key]?resources[key].name:key;
+}
+function render(){
+ document.getElementById("money").textContent=money(root.money);
+ document.getElementById("day").textContent=root.day;
+ document.getElementById("level").textContent=state.terminal;
+ document.getElementById("revenue").textContent=money(state.revenue);
+ document.getElementById("cargo").textContent=totalCargo();
+ document.getElementById("pending").textContent=queueCount();
+ document.getElementById("terminalLevel").textContent="Lv."+state.terminal;
+ document.getElementById("customsLevel").textContent="Lv."+state.customs;
+ document.getElementById("warehouseLevel").textContent="Lv."+state.warehouse;
+ document.getElementById("capacity").textContent=dailyCapacity();
+ document.getElementById("queue").textContent=queueCount();
+ document.getElementById("maintenance").textContent=money(maintenance());
+ document.getElementById("fees").textContent=money(state.feeIncome);
+ document.getElementById("sales").textContent=money(state.salesIncome);
+ const pct=Math.min(100,queueCount()/Math.max(1,dailyCapacity())*100);
+ document.getElementById("progress").style.width=pct+"%";
+ document.getElementById("inventory").innerHTML="";
+ Object.keys(resources).forEach(key=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("span");
+  left.textContent=resources[key].name;
+  const right=document.createElement("b");
+  right.textContent=number(state.cargo[key])+" 個";
+  row.append(left,right);
+  document.getElementById("inventory").appendChild(row);
+ });
+ document.getElementById("logs").textContent=state.logs.join("\n");
+ document.getElementById("upgradeInfo").textContent=
+  "強化費用：ターミナル "+money(state.terminal*1800)+
+  " ／ 通関 "+money(state.customs*1600)+
+  " ／ 倉庫 "+money(state.warehouse*1400)+
+  "。保管上限："+capacity()+" 個";
+ document.getElementById("customsInfo").textContent=
+  "通関手数料：1個あたり12 G。保管上限："+capacity()+" 個。";
+ updateImportInfo();
+}
+function upgrade(type){
+ const costs={
+  terminal:state.terminal*1800,
+  customs:state.customs*1600,
+  warehouse:state.warehouse*1400
+ };
+ const cost=costs[type];
+ if(!cost)return;
+ if(number(root.money)<cost){
+  alert("資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-cost);
+ state[type]++;
+ log(type==="terminal"?"貨物ターミナルを強化しました。":
+     type==="customs"?"通関センターを強化しました。":
+     "倉庫を拡張しました。");
+ save();
+ render();
+}
+function importCost(countryKey,resourceKey,qty){
+ const c=countries[countryKey];
+ const r=resources[resourceKey];
+ const base=r.price*c.rate;
+ const tariff=base*c.tariff;
+ const shipping=base*.18;
+ return Math.ceil((base+tariff+shipping)*qty);
+}
+function updateImportInfo(){
+ const countryKey=document.getElementById("country").value;
+ const resourceKey=document.getElementById("resource").value;
+ const qty=Math.max(1,Math.min(500,number(document.getElementById("quantity").value)));
+ const cost=importCost(countryKey,resourceKey,qty);
+ document.getElementById("importInfo").textContent=
+  countries[countryKey].name+" ／ "+resourceName(resourceKey)+
+  " "+qty+"個 ／ 輸入費用 "+money(cost)+
+  "（関税・輸送費込み）";
+}
+function receiveCargo(){
+ const countryKey=document.getElementById("country").value;
+ const resourceKey=document.getElementById("resource").value;
+ const qty=number(document.getElementById("quantity").value);
+ if(qty<1||qty>500){
+  alert("数量は1〜500個で入力してください。");
+  return;
+ }
+ if(totalCargo()+queueCount()+qty>capacity()){
+  alert("港湾の保管容量が不足しています。倉庫を拡張してください。");
+  return;
+ }
+ const cost=importCost(countryKey,resourceKey,qty);
+ if(number(root.money)<cost){
+  alert("輸入費用が不足しています。");
+  return;
+ }
+ setMoney(root.money-cost);
+ state.queue.push({
+  id:state.nextId++,
+  country:countryKey,
+  resource:resourceKey,
+  quantity:qty,
+  cost:cost
+ });
+ log(countries[countryKey].name+"から"+resourceName(resourceKey)+
+  "を"+qty+"個受け入れました。通関待ちです。");
+ save();
+ render();
+}
+function processCustoms(){
+ if(!state.queue.length){
+  alert("通関待ちの貨物はありません。");
+  return;
+ }
+ let remaining=dailyCapacity();
+ let processed=0;
+ while(remaining>0&&state.queue.length){
+  const item=state.queue[0];
+  const amount=Math.min(remaining,item.quantity);
+  item.quantity-=amount;
+  remaining-=amount;
+  processed+=amount;
+  state.cargo[item.resource]=number(state.cargo[item.resource])+amount;
+  const fee=amount*12;
+  state.feeIncome+=fee;
+  state.revenue+=fee;
+  setMoney(root.money+fee);
+  if(item.quantity===0)state.queue.shift();
+ }
+ state.processed+=processed;
+ log("通関処理を"+processed+"個実施しました。");
+ save();
+ render();
+}
+function sellCargo(){
+ const key=document.getElementById("resource").value;
+ const available=number(state.cargo[key]);
+ if(available<=0){
+  alert("販売できる在庫がありません。");
+  return;
+ }
+ const qty=Math.min(available,100);
+ const unitPrice=Math.floor(resources[key].price*1.35);
+ const income=qty*unitPrice;
+ state.cargo[key]-=qty;
+ state.salesIncome+=income;
+ state.revenue+=income;
+ setMoney(root.money+income);
+ log(resourceName(key)+"を"+qty+"個、国内販売しました。");
+ save();
+ render();
+}
+function nextDay(){
+ const cost=maintenance();
+ if(number(root.money)<cost){
+  alert("運営費を支払う資金が不足しています。");
+  return;
+ }
+ setMoney(root.money-cost);
+ root.day=number(root.day)+1;
+ log("港湾運営費 "+money(cost)+" を支払いました。");
+ save();
+ render();
+}
+document.getElementById("upgradeTerminal").addEventListener("click",()=>upgrade("terminal"));
+document.getElementById("upgradeCustoms").addEventListener("click",()=>upgrade("customs"));
+document.getElementById("upgradeWarehouse").addEventListener("click",()=>upgrade("warehouse"));
+document.getElementById("receive").addEventListener("click",receiveCargo);
+document.getElementById("process").addEventListener("click",processCustoms);
+document.getElementById("sell").addEventListener("click",sellCargo);
+document.getElementById("nextDay").addEventListener("click",nextDay);
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V88のデータを保存しました。");
+});
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V88の港湾データだけを初期化します。所持金・他バージョンのデータは維持されます。よろしいですか？"))return;
+ state=newState();
+ save();
+ render();
+});
+["country","resource","quantity"].forEach(id=>{
+ document.getElementById(id).addEventListener("input",updateImportInfo);
+ document.getElementById(id).addEventListener("change",updateImportInfo);
+});
+render();
+</script>
+</body>
+</html>
