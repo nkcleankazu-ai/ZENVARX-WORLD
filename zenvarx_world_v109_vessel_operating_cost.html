@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>ZENVARX WORLD V109 — Vessel Operating Cost</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#19263a;--panel2:#22334b;--line:#354961;--gold:#d9b56c;--text:#edf2f8;--muted:#9aabc0;--green:#72c99a;--red:#e38b8b}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#101827,#17263a);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header small{color:var(--gold);letter-spacing:2px;font-weight:700}
+h1{font-size:22px;margin:7px 0}
+header p{font-size:12px;color:var(--muted);margin:0}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.panel h2{font-size:16px;color:var(--gold);margin:0 0 13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.stat{background:var(--panel2);padding:12px;border-radius:10px;min-width:0}
+.stat span{display:block;font-size:11px;color:var(--muted)}
+.stat strong{display:block;font-size:18px;margin-top:5px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}
+button{border:1px solid #8c754b;background:linear-gradient(135deg,#d9b56c,#a98443);color:#172033;font-weight:700;padding:10px 13px;border-radius:9px;font-size:13px;cursor:pointer}
+button.secondary{background:#26364d;color:var(--text);border-color:var(--line)}
+button.danger{background:#492d37;color:#ffdada;border-color:#75404c}
+button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item small{display:block;color:var(--muted);margin-top:4px}
+.pill{font-size:11px;border:1px solid #426d5a;color:var(--green);border-radius:20px;padding:4px 8px;white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:12px 0}
+.note{font-size:12px;color:var(--muted);line-height:1.6}
+#message{min-height:20px;color:var(--green);font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:8px 0 25px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:11px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<small>ZENVARX WORLD / V109</small>
+<h1>国際港湾・船舶運航コスト管理</h1>
+<p>燃料費・人件費・整備費・航行費用・運航収支</p>
+</header>
+<main>
+<section class="stats">
+<div class="stat"><span>運航記録</span><strong id="total">0</strong></div>
+<div class="stat"><span>総運航コスト</span><strong id="cost">¥0</strong></div>
+<div class="stat"><span>燃料費</span><strong id="fuel">¥0</strong></div>
+<div class="stat"><span>人件費</span><strong id="labor">¥0</strong></div>
+<div class="stat"><span>整備・その他</span><strong id="other">¥0</strong></div>
+<div class="stat"><span>運航収支</span><strong id="balance">¥0</strong></div>
+</section>
+
+<section class="panel">
+<h2>新しい運航コストを記録</h2>
+<div class="grid">
+<div><label for="ship">船舶名</label><input id="ship" maxlength="50" placeholder="船舶名"></div>
+<div><label for="route">航路・運航区間</label><input id="route" maxlength="60" placeholder="例：東港 → 西港"></div>
+<div><label for="date">運航日</label><input id="date" type="date"></div>
+<div><label for="hours">運航時間</label><input id="hours" type="number" min="0" max="10000" step="0.5" value="8"></div>
+<div><label for="fuel">燃料費</label><input id="fuel" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="labor">人件費</label><input id="labor" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="maintenance">整備費</label><input id="maintenance" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="port">港湾・通行費</label><input id="port" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="other">その他費用</label><input id="other" type="number" min="0" max="1000000000" value="0"></div>
+<div><label for="revenue">運航売上</label><input id="revenue" type="number" min="0" max="1000000000" value="0"></div>
+</div>
+<div class="actions"><button id="add">運航記録を保存</button></div>
+<p class="note">ここで入力する運航売上・費用はV109の分析用記録です。共通資金や他バージョンの会計には自動反映しません。</p>
+</section>
+
+<section class="panel">
+<h2>運航コスト一覧</h2>
+<div class="grid">
+<div><label for="filter">表示対象</label><select id="filter">
+<option value="all">すべて</option>
+<option value="profit">黒字運航</option>
+<option value="loss">赤字運航</option>
+</select></div>
+<div><label for="sort">並び順</label><select id="sort">
+<option value="new">新しい順</option>
+<option value="old">古い順</option>
+<option value="cost">コストが高い順</option>
+</select></div>
+</div>
+<div id="list"></div>
+</section>
+
+<section class="panel">
+<h2>運航記録の詳細・操作</h2>
+<div><label for="selected">対象記録</label><select id="selected"></select></div>
+<div class="actions"><button id="delete" class="danger">記録を削除</button></div>
+</section>
+
+<section class="panel">
+<h2>月別運航収支</h2>
+<div id="monthly"></div>
+<div class="actions">
+<button id="export" class="secondary">CSV書き出し</button>
+<button id="reset" class="danger">V109データ初期化</button>
+</div>
+<p id="message"></p>
+</section>
+<footer>ZENVARX WORLD V109 · VESSEL OPERATING COST</footer>
+</main>
+<script>
+(()=>{
+"use strict";
+const ROOT="zenvarx-continent-v2";
+const KEY="vesselOperatingCostV109";
+const $=id=>document.getElementById(id);
+const yen=v=>"¥"+Math.floor(v).toLocaleString("ja-JP");
+let state={records:[],nextId:1};
+const fields=["fuel","labor","maintenance","port","other","revenue"];
+function say(t){$("message").textContent=t;}
+function readRoot(){
+ try{
+  const x=JSON.parse(localStorage.getItem(ROOT)||"{}");
+  return x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+ }catch(e){return {};}
+}
+function save(){
+ const root=readRoot();root[KEY]=state;
+ try{localStorage.setItem(ROOT,JSON.stringify(root));return true;}
+ catch(e){say("保存に失敗しました。");return false;}
+}
+function amount(id){
+ const v=Number($(id).value);
+ if(!Number.isFinite(v)||v<0||v>1000000000)return null;
+ return Math.floor(v);
+}
+function totalCost(r){
+ return r.fuel+r.labor+r.maintenance+r.port+r.other;
+}
+function load(){
+ const raw=readRoot()[KEY];
+ if(!raw||typeof raw!=="object")return;
+ state.records=Array.isArray(raw.records)?raw.records:[];
+ state.nextId=Math.max(1,Math.floor(Number(raw.nextId)||1));
+ state.records=state.records.filter(r=>r&&typeof r==="object").map(r=>({
+  id:Math.max(1,Math.floor(Number(r.id)||1)),
+  ship:String(r.ship||"").slice(0,50),
+  route:String(r.route||"").slice(0,60),
+  date:String(r.date||""),
+  hours:Math.max(0,Number(r.hours)||0),
+  fuel:Math.max(0,Math.floor(Number(r.fuel)||0)),
+  labor:Math.max(0,Math.floor(Number(r.labor)||0)),
+  maintenance:Math.max(0,Math.floor(Number(r.maintenance)||0)),
+  port:Math.max(0,Math.floor(Number(r.port)||0)),
+  other:Math.max(0,Math.floor(Number(r.other)||0)),
+  revenue:Math.max(0,Math.floor(Number(r.revenue)||0))
+ }));
+ state.nextId=Math.max(state.nextId,...state.records.map(r=>r.id+1),1);
+}
+function add(){
+ const ship=$("ship").value.trim(),route=$("route").value.trim(),date=$("date").value;
+ const hours=Number($("hours").value);
+ if(!ship||!route||!date){say("船舶名・航路・運航日を入力してください。");return;}
+ const parsed=new Date(date+"T00:00:00");
+ if(Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date){say("運航日を確認してください。");return;}
+ if(!Number.isFinite(hours)||hours<0||hours>10000){say("運航時間を正しく入力してください。");return;}
+ const values={};
+ for(const id of fields){
+  values[id]=amount(id);
+  if(values[id]===null){say("費用と売上には0以上10億円以下を入力してください。");return;}
+ }
+ const r={id:state.nextId,ship,route,date,hours,...values};
+ const cost=totalCost(r);
+ if(!Number.isSafeInteger(cost)||!Number.isSafeInteger(cost+r.revenue)){say("合計金額が上限を超えています。");return;}
+ state.nextId++;state.records.unshift(r);
+ if(!save()){state.records.shift();state.nextId--;return;}
+ $("ship").value="";$("route").value="";
+ for(const id of fields)$(id).value="0";
+ render();say("運航記録を保存しました。収支："+yen(r.revenue-cost));
+}
+function row(title,detail,right){
+ const d=document.createElement("div");d.className="item";
+ const left=document.createElement("div"),strong=document.createElement("strong"),small=document.createElement("small"),span=document.createElement("span");
+ strong.textContent=title;small.textContent=detail;span.className="pill";span.textContent=right;
+ left.append(strong,small);d.append(left,span);return d;
+}
+function render(){
+ const records=state.records;
+ const sum=k=>records.reduce((a,r)=>a+r[k],0);
+ const cost=records.reduce((a,r)=>a+totalCost(r),0);
+ const revenue=sum("revenue");
+ $("total").textContent=records.length;
+ $("cost").textContent=yen(cost);
+ $("fuel").textContent=yen(sum("fuel"));
+ $("labor").textContent=yen(sum("labor"));
+ $("other").textContent=yen(sum("maintenance")+sum("port")+sum("other"));
+ $("balance").textContent=yen(revenue-cost);
+ const old=$("selected").value,sel=$("selected");sel.replaceChildren();
+ for(const r of records){
+  const o=document.createElement("option");o.value=String(r.id);
+  o.textContent="#"+r.id+" "+r.ship+" / "+r.date;sel.append(o);
+ }
+ if(records.some(r=>String(r.id)===old))sel.value=old;
+ $("delete").disabled=!records.length;
+ let list=[...records],filter=$("filter").value,sort=$("sort").value;
+ if(filter==="profit")list=list.filter(r=>r.revenue-totalCost(r)>=0);
+ if(filter==="loss")list=list.filter(r=>r.revenue-totalCost(r)<0);
+ if(sort==="new")list.sort((a,b)=>b.id-a.id);
+ if(sort==="old")list.sort((a,b)=>a.id-b.id);
+ if(sort==="cost")list.sort((a,b)=>totalCost(b)-totalCost(a));
+ const el=$("list");el.replaceChildren();
+ if(!list.length){const e=document.createElement("div");e.className="empty";e.textContent="運航記録はありません。";el.append(e);}
+ for(const r of list){
+  const c=totalCost(r),balance=r.revenue-c;
+  el.append(row("#"+r.id+" "+r.ship,r.date+" / "+r.route+" / "+r.hours+"時間 / 費用 "+yen(c), "収支 "+yen(balance)));
+ }
+ const months={};
+ for(const r of records){
+  const m=r.date.slice(0,7);
+  if(!m)continue;
+  if(!months[m])months[m]={revenue:0,cost:0,count:0};
+  months[m].revenue+=r.revenue;months[m].cost+=totalCost(r);months[m].count++;
+ }
+ const monthly=$("monthly");monthly.replaceChildren();
+ const keys=Object.keys(months).sort().reverse();
+ if(!keys.length){const e=document.createElement("div");e.className="empty";e.textContent="月別データはありません。";monthly.append(e);}
+ for(const m of keys){
+  const x=months[m];
+  monthly.append(row(m,x.count+"件 / 売上 "+yen(x.revenue)+" / 費用 "+yen(x.cost),"収支 "+yen(x.revenue-x.cost)));
+ }
+}
+function deleteRecord(){
+ const id=Number($("selected").value),index=state.records.findIndex(r=>r.id===id);
+ if(index<0){say("削除する記録を選択してください。");return;}
+ if(!confirm("選択した運航記録を削除しますか？"))return;
+ const removed=state.records.splice(index,1)[0];
+ if(!save()){state.records.splice(index,0,removed);return;}
+ render();say("運航記録を削除しました。");
+}
+function exportCSV(){
+ const rows=[["ID","船舶","航路","運航日","運航時間","燃料費","人件費","整備費","港湾通行費","その他","売上","総コスト","収支"]];
+ for(const r of state.records)rows.push([r.id,r.ship,r.route,r.date,r.hours,r.fuel,r.labor,r.maintenance,r.port,r.other,r.revenue,totalCost(r),r.revenue-totalCost(r)]);
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="zenvarx_v109_vessel_operating_cost.csv";
+ document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ say("CSVを書き出しました。");
+}
+function reset(){
+ if(!confirm("V109の運航コスト記録だけを初期化します。よろしいですか？"))return;
+ const old=state;state={records:[],nextId:1};
+ if(!save()){state=old;return;}
+ render();say("V109データを初期化しました。");
+}
+$("add").addEventListener("click",add);
+$("delete").addEventListener("click",deleteRecord);
+$("filter").addEventListener("change",render);
+$("sort").addEventListener("change",render);
+$("selected").addEventListener("change",render);
+$("export").addEventListener("click",exportCSV);
+$("reset").addEventListener("click",reset);
+load();render();
+})();
+</script>
+</body>
+</html>
