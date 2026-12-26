@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V76 — Research & Development</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:14px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+select{width:100%;background:#102033;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;margin:5px 0}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V76</b><span>RESEARCH & DEVELOPMENT</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>研究開発都市マップ</h3>
+<div id="map"></div>
+<p class="muted">研究所・技術開発センター・試験施設を建設し、新技術と製品を開発しよう。</p>
+</div>
+<div class="panel">
+<h3>研究開発施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>研究開発ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>研究レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>研究ポイント</small><strong id="points">0</strong></div>
+<div class="stat"><small>技術評価</small><strong id="rating">0</strong></div>
+<div class="stat"><small>開発製品</small><strong id="products">0</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>施設操作</h3>
+<div id="details">マップから施設を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">施設を強化</button>
+<button id="repairBtn" onclick="repairSelected()">施設を修理</button>
+<button class="wide" onclick="toggleSelected()">稼働・停止切替</button>
+</div>
+</div>
+<div class="panel">
+<h3>研究・製品開発</h3>
+<select id="project">
+<option value="materials">新素材開発</option>
+<option value="robotics">ロボット技術</option>
+<option value="ai">情報処理技術</option>
+<option value="energy">次世代エネルギー</option>
+<option value="medical">医療技術</option>
+<option value="mobility">次世代モビリティ</option>
+</select>
+<div class="buttons">
+<button onclick="startProject()">研究プロジェクト開始</button>
+<button onclick="collectProjects()">研究成果回収</button>
+<button onclick="developProduct()">製品を開発</button>
+<button onclick="sellProducts()">製品を販売</button>
+<button onclick="hireResearch()">研究員を採用</button>
+<button onclick="advanceDay()">1日進める</button>
+<button class="wide" onclick="showReport()">研究開発レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">研究開発都市の建設を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ lab:{name:"総合研究所",icon:"🔬",cost:2800,capacity:10},
+ tech:{name:"技術開発センター",icon:"💻",cost:3200,capacity:13},
+ test:{name:"製品試験施設",icon:"🧪",cost:2400,capacity:8},
+ factory:{name:"試作工場",icon:"🏭",cost:3000,capacity:10},
+ university:{name:"研究大学",icon:"🎓",cost:4000,capacity:15},
+ data:{name:"データ解析センター",icon:"📊",cost:2600,capacity:12}
+};
+const PROJECTS={
+ materials:{name:"新素材開発",cost:700,days:3,points:18,tech:5},
+ robotics:{name:"ロボット技術",cost:1000,days:4,points:24,tech:8},
+ ai:{name:"情報処理技術",cost:1100,days:4,points:26,tech:9},
+ energy:{name:"次世代エネルギー",cost:1300,days:5,points:32,tech:11},
+ medical:{name:"医療技術",cost:1200,days:5,points:30,tech:10},
+ mobility:{name:"次世代モビリティ",cost:1500,days:6,points:38,tech:13}
+};
+let data={money:5000,day:1,research:{}},selected=null,mode="select",message="研究開発都市の建設を始めよう。";
+const $=id=>document.getElementById(id);
+function notify(s){message=s;$("message").textContent=s;}
+function normalize(){
+ const o=data.research&&typeof data.research==="object"?data.research:{};
+ data.research={
+  facilities:Array.isArray(o.facilities)?o.facilities.filter(f=>f&&TYPES[f.type]&&Number.isInteger(Number(f.x))&&Number.isInteger(Number(f.y))).map(f=>({...f,level:Math.max(1,Number(f.level)||1),condition:Math.max(0,Math.min(100,Number(f.condition??100))),open:!!f.open})):[],
+  projects:Array.isArray(o.projects)?o.projects.filter(p=>p&&PROJECTS[p.type]&&Number(p.days)>=0).map(p=>({...p,days:Number(p.days)})):[],
+  completed:Array.isArray(o.completed)?o.completed.filter(p=>p&&PROJECTS[p.type]):[],
+  products:Array.isArray(o.products)?o.products.filter(p=>p&&p.type&&Number(p.quantity)>0):[],
+  points:Math.max(0,Number(o.points)||0),
+  tech:Math.max(0,Number(o.tech)||0),
+  rating:Math.max(0,Number(o.rating)||0),
+  researchLevel:Math.max(1,Number(o.researchLevel)||1),
+  researchers:Math.max(0,Number(o.researchers)||0),
+  totalProducts:Math.max(0,Number(o.totalProducts)||0),
+  totalIncome:Math.max(0,Number(o.totalIncome)||0),
+  pendingPoints:Math.max(0,Number(o.pendingPoints)||0)
+ };
+ data.money=Math.max(0,Number(data.money)||0);
+ data.day=Math.max(1,Number(data.day)||1);
+}
+function load(){
+ try{const raw=localStorage.getItem(KEY);if(raw){const v=JSON.parse(raw);if(v&&typeof v==="object")data={...data,...v};}}
+ catch(e){message="保存データの読み込みに失敗しました。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function facilities(){return data.research.facilities;}
+function at(x,y){return facilities().find(f=>f.x===x&&f.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[data.buildings,data.structures,data.housing?.homes,data.housing?.facilities,
+ data.education?.facilities,data.healthcare?.facilities,data.security?.facilities,
+ data.disaster?.facilities,data.tourism?.facilities,data.waterSystem?.facilities,
+ data.energySystem?.facilities,data.wasteSystem?.facilities,data.financialSystem?.facilities,
+ data.employment?.facilities,data.welfare?.facilities,data.culture?.facilities,
+ data.sports?.facilities,data.entertainment?.facilities,data.hospitality?.facilities,
+ data.foodSystem?.facilities,data.agriculture?.facilities,data.animalHusbandry?.facilities,
+ data.fisheries?.facilities,data.mining?.facilities,data.construction?.facilities,
+ data.architecture?.facilities,data.realEstate?.properties,data.investment?.facilities,
+ data.insurance?.facilities,data.legal?.facilities,data.governance?.facilities,
+ data.international?.facilities,data.space?.facilities,data.industry?.sites];
+ return arrays.some(a=>Array.isArray(a)&&a.some(v=>v&&Number(v.x)===x&&Number(v.y)===y));
+}
+function active(type){return facilities().filter(f=>f.open&&f.condition>0&&(!type||f.type===type));}
+function has(type){return active(type).length>0;}
+function capacity(){return active().reduce((s,f)=>s+TYPES[f.type].capacity*f.level,0);}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const f=at(x,y),el=document.createElement("div");
+  el.className="cell";
+  if(f){el.textContent=TYPES[f.type].icon;if(f.id===selected)el.classList.add("selected");}
+  el.onclick=()=>clickCell(x,y);$("map").appendChild(el);
+ }
+ const r=data.research;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("level").textContent=r.researchLevel;
+ $("points").textContent=Math.floor(r.points);
+ $("rating").textContent=Math.floor(r.rating);
+ $("products").textContent=r.totalProducts;
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const f=facilities().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!f;$("repairBtn").disabled=!f;
+ if(!f){$("details").textContent="マップから施設を選択してください。";return;}
+ $("details").innerHTML="<b>"+TYPES[f.type].icon+" "+TYPES[f.type].name+"</b><br>レベル："+f.level+
+ "<br>耐久度："+Math.round(f.condition)+"%<br>状態："+(f.open?"稼働中":"停止中")+
+ "<br>研究能力："+TYPES[f.type].capacity*f.level;
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildFacility(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ const f=at(x,y);selected=f?f.id:null;render();
+ if(!f)notify("空き地です。");
+}
+function buildFacility(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const f={id:"research_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,open:false};
+ facilities().push(f);selected=f.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ const cost=650*f.level;
+ if(data.money<cost){notify("強化費用が足りません。");return;}
+ data.money-=cost;f.level++;f.condition=Math.min(100,f.condition+10);
+ save();render();notify("研究施設を強化しました。");
+}
+function repairSelected(){
+ const f=facilities().find(v=>v.id===selected);if(!f)return;
+ if(f.condition>=100){notify("修理の必要はありません。");return;}
+ const cost=Math.ceil((100-f.condition)*4);
+ if(data.money<cost){notify("修理費用が足りません。");return;}
+ data.money-=cost;f.condition=100;save();render();notify("研究施設を修理しました。");
+}
+function toggleSelected(){
+ const f=facilities().find(v=>v.id===selected);
+ if(!f){notify("施設を選択してください。");return;}
+ f.open=!f.open;save();render();notify(f.open?"施設を稼働しました。":"施設を停止しました。");
+}
+function startProject(){
+ const type=$("project").value,p=PROJECTS[type],r=data.research;
+ if(r.projects.some(v=>v.type===type)){notify("同じ研究プロジェクトが進行中です。");return;}
+ if(!has("lab")&&!has("university")){notify("総合研究所または研究大学を稼働してください。");return;}
+ if(data.money<p.cost){notify("研究費用が足りません。");return;}
+ data.money-=p.cost;
+ const bonus=Math.min(2,Math.floor(capacity()/30));
+ r.projects.push({type,days:p.days,points:p.points+bonus*4,tech:p.tech+bonus});
+ save();render();notify(p.name+"を開始しました。");
+}
+function collectProjects(){
+ const r=data.research;
+ if(!r.completed.length){notify("回収できる研究成果がありません。");return;}
+ let points=0,tech=0;
+ r.completed.forEach(p=>{points+=p.points;tech+=p.tech;});
+ r.completed=[];
+ r.points+=points;r.pendingPoints+=points;r.tech+=tech;
+ r.rating=Math.min(100,r.rating+Math.ceil(points/10));
+ r.researchLevel=Math.max(1,1+Math.floor(r.points/100));
+ save();render();notify("研究成果を回収しました。ポイント："+points+" 技術力："+tech);
+}
+function developProduct(){
+ const r=data.research;
+ if(!has("tech")||!has("test")||!has("factory")){notify("技術開発センター・製品試験施設・試作工場をすべて稼働してください。");return;}
+ if(r.points<25){notify("製品開発には25研究ポイント必要です。");return;}
+ if(data.money<800){notify("製品開発費用が足りません。");return;}
+ const types=["新素材製品","ロボット製品","情報処理機器","省エネルギー装置","医療機器","次世代モビリティ"];
+ const name=types[Math.floor(Math.random()*types.length)];
+ r.points-=25;data.money-=800;
+ const existing=r.products.find(p=>p.name===name);
+ if(existing)existing.quantity++;
+ else r.products.push({name,quantity:1,value:1800});
+ r.totalProducts++;
+ save();render();notify(name+"を開発しました。");
+}
+function sellProducts(){
+ const r=data.research;
+ if(!r.products.length){notify("販売できる製品がありません。");return;}
+ let total=0;
+ r.products.forEach(p=>total+=p.quantity*p.value);
+ r.products=[];data.money+=total;r.totalIncome+=total;
+ save();render();notify("製品を販売しました。売上："+total+"G");
+}
+function hireResearch(){
+ const r=data.research,cost=500;
+ if(data.money<cost){notify("採用費用が足りません。");return;}
+ if(!has("lab")&&!has("university")){notify("研究所または研究大学を稼働してください。");return;}
+ data.money-=cost;r.researchers++;
+ save();render();notify("研究員を1名採用しました。現在："+r.researchers+"名");
+}
+function advanceDay(){
+ data.day++;const r=data.research;let upkeep=0;
+ facilities().forEach(f=>{
+  if(f.open){upkeep+=20;f.condition=Math.max(0,f.condition-1);}
+  else f.condition=Math.max(0,f.condition-.4);
+ });
+ r.projects.forEach(p=>p.days=Math.max(0,p.days-1));
+ const done=r.projects.filter(p=>p.days===0);
+ r.projects=r.projects.filter(p=>p.days>0);
+ done.forEach(p=>r.completed.push(p));
+ if(r.researchers>0&&has("lab")){
+  const gain=Math.min(r.researchers,active("lab").reduce((s,f)=>s+f.level,0));
+  r.pendingPoints+=gain;
+ }
+ data.money=Math.max(0,data.money-upkeep);
+ save();render();
+ notify("1日経過。維持費："+upkeep+"G。研究完了："+done.length+"件。");
+}
+function showReport(){
+ const r=data.research;
+ notify("【研究開発レポート】\n施設："+facilities().length+"件\n稼働施設："+active().length+
+ "件\n研究能力："+capacity()+"\n研究レベル："+r.researchLevel+
+ "\n研究ポイント："+r.points+"\n技術評価："+r.rating+
+ "\n研究員："+r.researchers+"名\n開発製品累計："+r.totalProducts+
+ "\n保有製品："+r.products.reduce((s,p)=>s+p.quantity,0)+"個"+
+ "\n進行中研究："+r.projects.length+"件\n完了・未回収："+r.completed.length+"件"+
+ "\n製品売上累計："+r.totalIncome+"G");
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
