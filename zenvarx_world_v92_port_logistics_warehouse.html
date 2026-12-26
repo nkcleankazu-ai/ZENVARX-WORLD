@@ -1,0 +1,351 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V92 — Port Logistics Warehouse</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #38516c}
+h1{font-size:20px;margin:0 0 5px}
+header p{font-size:12px;color:#9fb4cc;margin:0}
+main{max-width:850px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #344c67;border-radius:13px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px;color:#9ed5ff}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#102035;border-radius:9px;padding:10px}
+.stat small{display:block;color:#9bb0c8;font-size:11px}
+.stat strong{font-size:19px}
+label{display:block;color:#a9bdd2;font-size:12px;margin:10px 0 5px}
+input,select{width:100%;font:inherit;border-radius:8px;border:1px solid #49647f;padding:10px;background:#102035;color:#fff}
+button{font:inherit;border:0;border-radius:8px;padding:11px;background:#24699b;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#40536a}
+button.danger{background:#9b4141}
+button:disabled{opacity:.4}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.controls button{flex:1}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #344b63}
+.item:last-child{border:0}
+.item small{display:block;color:#9eb2c9;margin-top:4px}
+.muted{font-size:12px;color:#9eb2c9;line-height:1.6}
+.tag{font-size:11px;color:#a9d8ff;background:#203f5d;padding:5px 8px;border-radius:20px}
+.bar{height:10px;background:#0b1928;border-radius:10px;overflow:hidden;margin-top:8px}
+.bar span{display:block;height:100%;background:#43a9df}
+.log{font-size:12px;color:#b5c6d9;line-height:1.7;max-height:180px;overflow:auto;white-space:pre-line}
+footer{text-align:center;color:#71869e;font-size:11px;padding:15px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V92</h1>
+<p>PORT LOGISTICS & WAREHOUSE — 港湾物流・貨物倉庫管理</p>
+</header>
+<main>
+<section class="panel">
+<h2>港湾物流状況</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0 G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1</strong></div>
+<div class="stat"><small>倉庫保管量</small><strong id="stored">0</strong></div>
+<div class="stat"><small>倉庫最大容量</small><strong id="capacity">0</strong></div>
+<div class="stat"><small>累計出荷収益</small><strong id="revenue">0 G</strong></div>
+<div class="stat"><small>累計入庫数量</small><strong id="received">0</strong></div>
+</div>
+<div class="bar"><span id="capacityBar" style="width:0%"></span></div>
+<p class="muted" id="capacityText">倉庫使用率 0%</p>
+</section>
+
+<section class="panel">
+<h2>貨物在庫</h2>
+<div id="inventory"></div>
+</section>
+
+<section class="panel">
+<h2>入庫・貨物受け入れ</h2>
+<p class="muted">V91運航完了で受け取った貨物や、共通在庫にある資源を倉庫へ保管します。</p>
+<label for="inCargo">入庫する貨物</label>
+<select id="inCargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="inQuantity">入庫数量</label>
+<input id="inQuantity" type="number" min="1" value="10">
+<div class="item"><div><b>共通在庫</b><small>入庫元の保有数量</small></div><strong id="sourceStock">0</strong></div>
+<div class="controls"><button id="receive">倉庫へ入庫</button></div>
+</section>
+
+<section class="panel">
+<h2>貨物出荷・販売</h2>
+<label for="outCargo">出荷する貨物</label>
+<select id="outCargo">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<label for="outQuantity">出荷数量</label>
+<input id="outQuantity" type="number" min="1" value="10">
+<div class="item"><div><b>出荷予定売上</b><small>市場価格に基づく概算</small></div><strong id="saleValue">0 G</strong></div>
+<div class="controls"><button id="shipOut">貨物を出荷・販売</button></div>
+</section>
+
+<section class="panel">
+<h2>倉庫設備の拡張</h2>
+<div class="stats">
+<div class="stat"><small>現在の倉庫レベル</small><strong id="level">1</strong></div>
+<div class="stat"><small>次回拡張費用</small><strong id="upgradeCost">0 G</strong></div>
+</div>
+<p class="muted">拡張すると保管容量が増加します。最大レベル5。</p>
+<div class="controls"><button id="upgrade">倉庫を拡張する</button></div>
+</section>
+
+<section class="panel">
+<h2>物流記録</h2>
+<div class="stats">
+<div class="stat"><small>累計入庫数量</small><strong id="totalReceived">0</strong></div>
+<div class="stat"><small>累計出荷数量</small><strong id="totalShipped">0</strong></div>
+<div class="stat"><small>累計販売収益</small><strong id="totalRevenue">0 G</strong></div>
+<div class="stat"><small>設備投資額</small><strong id="investment">0 G</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>管理操作</h2>
+<div class="controls">
+<button id="save" class="secondary">保存する</button>
+<button id="reset" class="danger">V92データ初期化</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>港湾作業記録</h2>
+<div id="logs" class="log"></div>
+</section>
+</main>
+<footer>ZENVARX WORLD V92 · PORT LOGISTICS</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+const MODULE="portLogisticsWarehouseV92";
+
+const goods={
+ wood:{name:"木材",price:35},
+ stone:{name:"石材",price:30},
+ metal:{name:"金属",price:75},
+ food:{name:"食料",price:22},
+ energy:{name:"エネルギー",price:90}
+};
+
+function loadRoot(){
+ try{
+  const value=JSON.parse(localStorage.getItem(KEY)||"{}");
+  return value&&typeof value==="object"?value:{};
+ }catch(e){return {}}
+}
+
+let root=loadRoot();
+if(!root.inventory||typeof root.inventory!=="object")root.inventory={};
+if(!Number.isFinite(Number(root.money)))root.money=10000;
+if(!Number.isFinite(Number(root.day)))root.day=1;
+
+function createState(){
+ return {
+  level:1,
+  stock:{wood:0,stone:0,metal:0,food:0,energy:0},
+  received:0,
+  shipped:0,
+  revenue:0,
+  investment:0,
+  logs:["V92港湾倉庫を開設しました。"]
+ };
+}
+
+let state=root[MODULE]&&typeof root[MODULE]==="object"
+ ?root[MODULE]:createState();
+
+state.level=Math.max(1,Math.min(5,Math.floor(Number(state.level)||1)));
+if(!state.stock||typeof state.stock!=="object")state.stock={};
+Object.keys(goods).forEach(key=>{
+ state.stock[key]=Math.max(0,Math.floor(Number(state.stock[key])||0));
+});
+state.received=Math.max(0,Math.floor(Number(state.received)||0));
+state.shipped=Math.max(0,Math.floor(Number(state.shipped)||0));
+state.revenue=Math.max(0,Math.floor(Number(state.revenue)||0));
+state.investment=Math.max(0,Math.floor(Number(state.investment)||0));
+if(!Array.isArray(state.logs))state.logs=[];
+
+function number(v){return Math.max(0,Math.floor(Number(v)||0))}
+function fmt(v){return number(v).toLocaleString("ja-JP")+" G"}
+function capacity(){return 500*state.level}
+function totalStored(){
+ return Object.values(state.stock).reduce((sum,v)=>sum+number(v),0);
+}
+function rootStock(key){return number(root.inventory[key])}
+function log(message){
+ state.logs.unshift("DAY "+root.day+"： "+message);
+ state.logs=state.logs.slice(0,40);
+}
+function save(){
+ root[MODULE]=state;
+ try{
+  localStorage.setItem(KEY,JSON.stringify(root));
+  return true;
+ }catch(e){
+  alert("保存できませんでした。");
+  return false;
+ }
+}
+function setMoney(value){root.money=Math.max(0,number(value))}
+function selected(id){return document.getElementById(id).value}
+
+function updateStockInfo(){
+ const key=selected("inCargo");
+ document.getElementById("sourceStock").textContent=
+  rootStock(key).toLocaleString("ja-JP");
+}
+
+function updateSaleValue(){
+ const key=selected("outCargo");
+ const qty=number(document.getElementById("outQuantity").value);
+ const value=qty*goods[key].price;
+ document.getElementById("saleValue").textContent=fmt(value);
+}
+
+function renderInventory(){
+ const container=document.getElementById("inventory");
+ container.replaceChildren();
+
+ Object.entries(goods).forEach(([key,item])=>{
+  const row=document.createElement("div");
+  row.className="item";
+  const left=document.createElement("div");
+  const name=document.createElement("b");
+  name.textContent=item.name;
+  const sub=document.createElement("small");
+  sub.textContent="基準販売価格 "+item.price+" G／個";
+  left.append(name,sub);
+  const amount=document.createElement("strong");
+  amount.textContent=number(state.stock[key]).toLocaleString("ja-JP")+" 個";
+  row.append(left,amount);
+  container.append(row);
+ });
+}
+
+function render(){
+ const stored=totalStored();
+ const cap=capacity();
+ const rate=Math.min(100,stored/cap*100);
+
+ document.getElementById("money").textContent=fmt(root.money);
+ document.getElementById("day").textContent=number(root.day);
+ document.getElementById("stored").textContent=stored.toLocaleString("ja-JP");
+ document.getElementById("capacity").textContent=cap.toLocaleString("ja-JP");
+ document.getElementById("revenue").textContent=fmt(state.revenue);
+ document.getElementById("received").textContent=state.received.toLocaleString("ja-JP");
+ document.getElementById("capacityBar").style.width=rate+"%";
+ document.getElementById("capacityText").textContent="倉庫使用率 "+rate.toFixed(1)+"%";
+ document.getElementById("level").textContent=state.level;
+ document.getElementById("upgradeCost").textContent=
+  state.level>=5?"最大レベル":fmt(state.level*15000);
+ document.getElementById("upgrade").disabled=
+  state.level>=5||number(root.money)<state.level*15000;
+ document.getElementById("totalReceived").textContent=state.received.toLocaleString("ja-JP");
+ document.getElementById("totalShipped").textContent=state.shipped.toLocaleString("ja-JP");
+ document.getElementById("totalRevenue").textContent=fmt(state.revenue);
+ document.getElementById("investment").textContent=fmt(state.investment);
+
+ renderInventory();
+ updateStockInfo();
+ updateSaleValue();
+
+ document.getElementById("logs").textContent=state.logs.join("\n");
+ document.getElementById("receive").disabled=totalStored()>=capacity();
+ document.getElementById("shipOut").disabled=
+  number(state.stock[selected("outCargo")])<1;
+}
+
+function receiveGoods(){
+ const key=selected("inCargo");
+ const qty=number(document.getElementById("inQuantity").value);
+ const stock=rootStock(key);
+ const free=capacity()-totalStored();
+
+ if(qty<1){alert("入庫数量を1以上にしてください。");return}
+ if(stock<qty){alert("共通在庫が不足しています。保有数量："+stock);return}
+ if(free<qty){alert("倉庫の空き容量が不足しています。空き："+free);return}
+
+ root.inventory[key]=stock-qty;
+ state.stock[key]+=qty;
+ state.received+=qty;
+
+ log(goods[key].name+"を"+qty+"個入庫しました。");
+ save();
+ render();
+}
+
+function shipGoods(){
+ const key=selected("outCargo");
+ const qty=number(document.getElementById("outQuantity").value);
+ const available=number(state.stock[key]);
+
+ if(qty<1){alert("出荷数量を1以上にしてください。");return}
+ if(available<qty){alert("倉庫在庫が不足しています。保有数量："+available);return}
+
+ const revenue=qty*goods[key].price;
+
+ state.stock[key]-=qty;
+ state.shipped+=qty;
+ state.revenue+=revenue;
+ setMoney(number(root.money)+revenue);
+
+ log(goods[key].name+"を"+qty+"個出荷・販売しました。売上 "+fmt(revenue));
+ save();
+ render();
+}
+
+function upgradeWarehouse(){
+ if(state.level>=5)return;
+
+ const cost=state.level*15000;
+ if(number(root.money)<cost){alert("拡張費用が不足しています。");return}
+
+ setMoney(number(root.money)-cost);
+ state.level++;
+ state.investment+=cost;
+
+ log("倉庫をレベル"+state.level+"に拡張しました。保管容量 "+capacity());
+ save();
+ render();
+}
+
+document.getElementById("receive").addEventListener("click",receiveGoods);
+document.getElementById("shipOut").addEventListener("click",shipGoods);
+document.getElementById("upgrade").addEventListener("click",upgradeWarehouse);
+document.getElementById("inCargo").addEventListener("change",updateStockInfo);
+document.getElementById("outCargo").addEventListener("change",updateSaleValue);
+document.getElementById("outQuantity").addEventListener("input",updateSaleValue);
+
+document.getElementById("save").addEventListener("click",()=>{
+ if(save())alert("V92の倉庫データを保存しました。");
+});
+
+document.getElementById("reset").addEventListener("click",()=>{
+ if(!confirm("V92の倉庫データのみ初期化します。共通在庫・所持金・他バージョンのデータは維持されます。よろしいですか？"))return;
+ state=createState();
+ save();
+ render();
+});
+
+render();
+</script>
+</body>
+</html>
