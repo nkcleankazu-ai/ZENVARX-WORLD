@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V86 — Trade Market</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px;background:#17283d;border-bottom:1px solid #314963}
+h1{font-size:21px;margin:0 0 5px}
+.sub,.muted{font-size:12px;color:#9eb4ca}
+main{max-width:900px;margin:auto;padding:14px}
+.panel{background:#192c42;border:1px solid #304963;border-radius:14px;padding:14px;margin-bottom:13px}
+h2{font-size:16px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.stat{background:#223a53;padding:11px;border-radius:10px}
+.stat small{display:block;color:#9eb4ca;font-size:11px}
+.stat strong{font-size:20px}
+.item{background:#213951;border-radius:10px;padding:12px;margin:8px 0}
+button,select,input{background:#315879;color:white;border:0;border-radius:9px;padding:10px 12px;font-size:13px}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+button.green{background:#26765d}
+button.secondary{background:#46566b}
+button.danger{background:#873d48}
+input{width:100%;background:#102238;border:1px solid #38516b}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1;min-width:0}
+.tag{font-size:11px;background:#315879;border-radius:20px;padding:4px 8px;display:inline-block}
+footer{text-align:center;color:#7189a2;font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>ZENVARX WORLD V86</h1>
+<div class="sub">INTERCITY TRADE MARKET · 都市間貿易市場</div>
+</header>
+<main>
+<section class="panel">
+<h2>貿易事業ステータス</h2>
+<div class="stats">
+<div class="stat"><small>所持資金</small><strong id="money">0</strong></div>
+<div class="stat"><small>取引回数</small><strong id="trades">0</strong></div>
+<div class="stat"><small>累計売上</small><strong id="sales">0</strong></div>
+<div class="stat"><small>累計利益</small><strong id="profit">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>資源マーケット</h2>
+<div class="muted">市場価格は日ごとに変動します。</div>
+<div id="market"></div>
+</section>
+
+<section class="panel">
+<h2>取引設定</h2>
+<div class="row">
+<select id="resource">
+<option value="wood">木材</option>
+<option value="stone">石材</option>
+<option value="metal">金属</option>
+<option value="food">食料</option>
+<option value="energy">エネルギー</option>
+</select>
+<select id="action">
+<option value="buy">購入する</option>
+<option value="sell">売却する</option>
+</select>
+</div>
+<div class="row" style="margin-top:9px">
+<input id="quantity" type="number" min="1" max="500" value="10">
+<button class="green" onclick="executeTrade()">取引を実行</button>
+</div>
+<div class="muted" id="estimate" style="margin-top:9px">数量と取引内容を選択してください。</div>
+</section>
+
+<section class="panel">
+<h2>現在の資源在庫</h2>
+<div id="inventory"></div>
+</section>
+
+<section class="panel">
+<h2>貿易履歴</h2>
+<div id="history"></div>
+</section>
+
+<section class="panel">
+<h2>市場管理</h2>
+<div class="row">
+<button onclick="advanceMarketDay()">市場を1日進める</button>
+<button class="secondary" onclick="saveGame()">保存</button>
+<button class="danger" onclick="resetTrade()">V86データ初期化</button>
+</div>
+</section>
+</main>
+<footer>ZENVARX WORLD · V86 TRADE MARKET</footer>
+
+<script>
+"use strict";
+
+const KEY="zenvarx-continent-v2";
+
+const resources={
+ wood:{name:"木材",base:12},
+ stone:{name:"石材",base:10},
+ metal:{name:"金属",base:25},
+ food:{name:"食料",base:8},
+ energy:{name:"エネルギー",base:18}
+};
+
+let state={
+ prices:{},
+ trades:0,
+ sales:0,
+ profit:0,
+ history:[],
+ day:1
+};
+
+function readRoot(){
+ try{
+  const v=JSON.parse(localStorage.getItem(KEY)||"{}");
+  return v&&typeof v==="object"&&!Array.isArray(v)?v:{};
+ }catch(e){return {};}
+}
+
+function getMoney(){
+ const v=readRoot().money;
+ return Number.isFinite(v)?v:0;
+}
+
+function setMoney(value){
+ const root=readRoot();
+ root.money=value;
+ localStorage.setItem(KEY,JSON.stringify(root));
+}
+
+function getInventory(){
+ const root=readRoot();
+ const inventory=root.inventory&&typeof root.inventory==="object"?root.inventory:{};
+ return Object.fromEntries(Object.keys(resources).map(k=>[
+  k,Number.isFinite(inventory[k])?Math.max(0,inventory[k]):0
+ ]));
+}
+
+function setInventory(inventory){
+ const root=readRoot();
+ root.inventory={...(root.inventory||{}),...inventory};
+ localStorage.setItem(KEY,JSON.stringify(root));
+}
+
+function saveGame(){
+ const root=readRoot();
+ root.tradeMarketV86={
+  prices:state.prices,
+  trades:state.trades,
+  sales:state.sales,
+  profit:state.profit,
+  history:state.history,
+  day:state.day
+ };
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){alert("保存できませんでした。");}
+}
+
+function loadGame(){
+ const root=readRoot();
+ const saved=root.tradeMarketV86;
+ state.day=Number.isFinite(root.day)?root.day:1;
+ if(!saved||typeof saved!=="object")return;
+ if(saved.prices&&typeof saved.prices==="object")state.prices=saved.prices;
+ if(Number.isFinite(saved.trades))state.trades=saved.trades;
+ if(Number.isFinite(saved.sales))state.sales=saved.sales;
+ if(Number.isFinite(saved.profit))state.profit=saved.profit;
+ if(Array.isArray(saved.history))state.history=saved.history.slice(0,40);
+ if(Number.isFinite(saved.day))state.day=saved.day;
+}
+
+function initializePrices(){
+ Object.entries(resources).forEach(([key,r])=>{
+  const p=state.prices[key];
+  if(!Number.isFinite(p)||p<=0)state.prices[key]=r.base;
+ });
+}
+
+function addHistory(message){
+ state.history.unshift("DAY "+state.day+" · "+message);
+ state.history=state.history.slice(0,40);
+}
+
+function executeTrade(){
+ const key=document.getElementById("resource").value;
+ const action=document.getElementById("action").value;
+ const quantity=Math.floor(Number(document.getElementById("quantity").value));
+ if(!resources[key]||!Number.isInteger(quantity)||quantity<1||quantity>500){
+  alert("数量は1〜500で入力してください。");return;
+ }
+ const inventory=getInventory();
+ const price=state.prices[key];
+ const unit=action==="buy"?Math.ceil(price*1.05):Math.floor(price*.95);
+ const total=unit*quantity;
+ if(action==="buy"){
+  if(getMoney()<total){alert("資金が不足しています。");return;}
+  inventory[key]+=quantity;
+  setMoney(getMoney()-total);
+  state.profit-=total;
+  addHistory(resources[key].name+"を"+quantity+"購入。支払額 "+total);
+ }else{
+  if(inventory[key]<quantity){alert("在庫が不足しています。");return;}
+  inventory[key]-=quantity;
+  setMoney(getMoney()+total);
+  state.sales+=total;
+  state.profit+=total;
+  addHistory(resources[key].name+"を"+quantity+"売却。売上 "+total);
+ }
+ setInventory(inventory);
+ state.trades++;
+ saveGame();
+ render();
+}
+
+function advanceMarketDay(){
+ state.day++;
+ Object.entries(resources).forEach(([key,r])=>{
+  const variation=.85+Math.random()*.3;
+  state.prices[key]=Math.max(1,Math.round(state.prices[key]*variation));
+ });
+ const root=readRoot();
+ root.day=state.day;
+ try{localStorage.setItem(KEY,JSON.stringify(root));}
+ catch(e){}
+ addHistory("市場価格が更新されました。");
+ saveGame();
+ render();
+}
+
+function resetTrade(){
+ if(!confirm("V86の貿易データだけを初期化しますか？"))return;
+ state={
+  prices:{},
+  trades:0,
+  sales:0,
+  profit:0,
+  history:[],
+  day:Number(readRoot().day)||1
+ };
+ initializePrices();
+ saveGame();
+ render();
+}
+
+function updateEstimate(){
+ const key=document.getElementById("resource").value;
+ const action=document.getElementById("action").value;
+ const quantity=Math.max(0,Math.floor(Number(document.getElementById("quantity").value)||0));
+ const unit=action==="buy"?Math.ceil(state.prices[key]*1.05):Math.floor(state.prices[key]*.95);
+ document.getElementById("estimate").textContent=
+  "単価 "+unit+" · 合計 "+(unit*quantity).toLocaleString();
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function render(){
+ document.getElementById("money").textContent=getMoney().toLocaleString();
+ document.getElementById("trades").textContent=state.trades;
+ document.getElementById("sales").textContent=state.sales.toLocaleString();
+ document.getElementById("profit").textContent=state.profit.toLocaleString();
+
+ document.getElementById("market").innerHTML=
+  Object.entries(resources).map(([key,r])=>`
+   <div class="item">
+    <strong>${r.name}</strong>
+    <div class="muted">市場基準価格：${state.prices[key]} / 1単位</div>
+    <span class="tag">購入 ${Math.ceil(state.prices[key]*1.05)}</span>
+    <span class="tag">売却 ${Math.floor(state.prices[key]*.95)}</span>
+   </div>
+  `).join("");
+
+ const inventory=getInventory();
+ document.getElementById("inventory").innerHTML=
+  Object.entries(resources).map(([key,r])=>`
+   <div class="item">
+    <strong>${r.name}</strong>
+    <span class="tag">${inventory[key]} 単位</span>
+   </div>
+  `).join("");
+
+ document.getElementById("history").innerHTML=state.history.length?
+  state.history.map(x=>`<div class="item">${escapeHTML(x)}</div>`).join("")
+  :"<div class='muted'>取引履歴はありません。</div>";
+
+ updateEstimate();
+}
+
+loadGame();
+initializePrices();
+render();
+
+document.getElementById("resource").addEventListener("change",updateEstimate);
+document.getElementById("action").addEventListener("change",updateEstimate);
+document.getElementById("quantity").addEventListener("input",updateEstimate);
+</script>
+</body>
+</html>
