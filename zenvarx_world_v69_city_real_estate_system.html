@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD V69 — Real Estate System</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2a;color:#edf5ff;font-family:system-ui,sans-serif}
+header{padding:13px 15px;background:#17283d;border-bottom:1px solid #38516d;display:flex;justify-content:space-between;gap:8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px;max-width:1100px;margin:auto}
+.panel{background:#17283d;border:1px solid #344e6b;border-radius:12px;padding:12px;margin-bottom:10px}
+h3{font-size:14px;margin:0 0 10px;color:#bfe0ff}
+#map{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px;background:#0d1928;padding:5px;border-radius:9px}
+.cell{aspect-ratio:1;background:#334c46;border:1px solid #526b61;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,3vw,22px);cursor:pointer;min-width:0}
+.cell.selected{outline:2px solid #ffd166}
+button{background:#244566;color:white;border:1px solid #52799e;border-radius:8px;padding:9px;font-size:12px;cursor:pointer}
+button.active{background:#9b6b24}
+button:disabled{opacity:.4}
+.buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wide{grid-column:1/-1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.stat{background:#102033;border-radius:8px;padding:8px}
+.stat small{display:block;color:#91abc5;font-size:10px}
+.stat strong{font-size:18px}
+#details,#message{font-size:12px;line-height:1.7;color:#c6def5;white-space:pre-line}
+.muted{font-size:11px;color:#91abc5;line-height:1.6}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:8px}}
+</style>
+</head>
+<body>
+<header><b>ZENVARX WORLD V69</b><span>REAL ESTATE SYSTEM</span></header>
+<main>
+<section>
+<div class="panel">
+<h3>不動産都市マップ</h3>
+<div id="map"></div>
+<p class="muted">住宅・商業ビル・オフィスなどを管理し、賃貸・売買・物件価値向上で不動産事業を発展させよう。</p>
+</div>
+<div class="panel">
+<h3>不動産施設を建設</h3>
+<div id="buildButtons" class="buttons"></div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<h3>不動産都市ステータス</h3>
+<div class="stats">
+<div class="stat"><small>所持金</small><strong id="money">0G</strong></div>
+<div class="stat"><small>物件数</small><strong id="properties">0件</strong></div>
+<div class="stat"><small>入居者</small><strong id="tenants">0人</strong></div>
+<div class="stat"><small>物件価値</small><strong id="value">0G</strong></div>
+<div class="stat"><small>累計収益</small><strong id="income">0G</strong></div>
+<div class="stat"><small>経過日数</small><strong id="day">1日</strong></div>
+</div>
+</div>
+<div class="panel">
+<h3>物件操作</h3>
+<div id="details">マップから物件を選択してください。</div>
+<div class="buttons" style="margin-top:10px">
+<button id="upgradeBtn" onclick="upgradeSelected()">物件を改良</button>
+<button id="repairBtn" onclick="repairSelected()">物件を修繕</button>
+<button class="wide" onclick="rentSelected()">賃貸募集</button>
+<button class="wide" onclick="sellSelected()">物件を売却</button>
+<button class="wide" onclick="advanceDay()">1日進める</button>
+</div>
+</div>
+<div class="panel">
+<h3>不動産経営</h3>
+<div class="buttons">
+<button onclick="findTenants()">入居者を募集</button>
+<button onclick="collectRent()">家賃を回収</button>
+<button onclick="renovate()">一括リフォーム</button>
+<button onclick="marketCampaign()">広告を出す</button>
+<button class="wide" onclick="showReport()">不動産都市レポート</button>
+</div>
+</div>
+<div class="panel">
+<h3>お知らせ</h3>
+<div id="message">不動産都市の開発を始めよう。</div>
+</div>
+</aside>
+</main>
+<script>
+"use strict";
+const KEY="zenvarx-continent-v2",N=13;
+const TYPES={
+ house:{name:"賃貸住宅",icon:"🏠",cost:1200,capacity:4,value:1800,rent:25},
+ apartment:{name:"マンション",icon:"🏢",cost:2600,capacity:12,value:4200,rent:35},
+ shop:{name:"商業ビル",icon:"🏬",cost:2200,capacity:6,value:3500,rent:45},
+ office:{name:"オフィスビル",icon:"🏙️",cost:3200,capacity:10,value:5200,rent:55},
+ hotel:{name:"ホテル",icon:"🏨",cost:4000,capacity:15,value:6500,rent:70},
+ warehouse:{name:"貸倉庫",icon:"📦",cost:1500,capacity:3,value:2300,rent:30}
+};
+let data={money:5000,day:1,realEstate:{}};
+let selected=null,mode="select",message="不動産都市の開発を始めよう。";
+const $=id=>document.getElementById(id);
+const n=v=>Number.isFinite(Number(v))?Number(v):0;
+function normalize(){
+ const o=data.realEstate&&typeof data.realEstate==="object"?data.realEstate:{};
+ data.realEstate={
+  properties:Array.isArray(o.properties)?o.properties.filter(p=>p&&TYPES[p.type]&&Number.isInteger(Number(p.x))&&Number.isInteger(Number(p.y))).map(p=>({...p,level:Math.max(1,n(p.level)||1),condition:Math.max(0,Math.min(100,n(p.condition??100))),tenants:Math.max(0,n(p.tenants)),renting:!!p.renting,advertised:!!p.advertised})):[],
+  totalIncome:Math.max(0,n(o.totalIncome)),
+  totalSales:Math.max(0,n(o.totalSales)),
+  lastRent:Math.max(0,n(o.lastRent)),
+  campaign:Math.max(0,n(o.campaign)),
+  reputation:Math.max(0,Math.min(100,n(o.reputation??30))),
+  rentCollectedDay:Math.max(0,n(o.rentCollectedDay)),
+  level:Math.max(1,n(o.level)||1)
+ };
+ data.money=Math.max(0,n(data.money));
+ data.day=Math.max(1,n(data.day)||1);
+}
+function load(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const saved=JSON.parse(raw);if(saved&&typeof saved==="object")data={...data,...saved};}
+ }catch(e){message="保存データを読み込めませんでした。";}
+ normalize();
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){notify("保存に失敗しました。");}}
+function notify(s){message=s;$("message").textContent=s;}
+function properties(){return data.realEstate.properties;}
+function at(x,y){return properties().find(p=>p.x===x&&p.y===y);}
+function occupied(x,y){
+ if(at(x,y))return true;
+ const arrays=[
+ data.buildings,data.structures,
+ data.housing&&data.housing.homes,data.housing&&data.housing.facilities,
+ data.education&&data.education.facilities,data.healthcare&&data.healthcare.facilities,
+ data.security&&data.security.facilities,data.disaster&&data.disaster.facilities,
+ data.tourism&&data.tourism.facilities,data.waterSystem&&data.waterSystem.facilities,
+ data.energySystem&&data.energySystem.facilities,data.wasteSystem&&data.wasteSystem.facilities,
+ data.financialSystem&&data.financialSystem.facilities,data.employment&&data.employment.facilities,
+ data.welfare&&data.welfare.facilities,data.culture&&data.culture.facilities,
+ data.sports&&data.sports.facilities,data.entertainment&&data.entertainment.facilities,
+ data.hospitality&&data.hospitality.facilities,data.foodSystem&&data.foodSystem.facilities,
+ data.agriculture&&data.agriculture.facilities,data.animalHusbandry&&data.animalHusbandry.facilities,
+ data.fisheries&&data.fisheries.facilities,data.mining&&data.mining.facilities,
+ data.construction&&data.construction.facilities,data.architecture&&data.architecture.facilities,
+ data.industry&&data.industry.sites
+ ];
+ return arrays.some(a=>Array.isArray(a)&&a.some(o=>o&&Number(o.x)===x&&Number(o.y)===y));
+}
+function totalValue(){
+ return properties().reduce((s,p)=>s+TYPES[p.type].value*p.level*(p.condition/100),0);
+}
+function totalTenants(){
+ return properties().reduce((s,p)=>s+p.tenants,0);
+}
+function render(){
+ $("map").innerHTML="";
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const p=at(x,y),el=document.createElement("div");el.className="cell";
+  if(p){el.textContent=TYPES[p.type].icon;if(p.id===selected)el.classList.add("selected");}
+  el.addEventListener("click",()=>clickCell(x,y));$("map").appendChild(el);
+ }
+ const r=data.realEstate;
+ $("money").textContent=Math.floor(data.money)+"G";
+ $("properties").textContent=properties().length+"件";
+ $("tenants").textContent=totalTenants()+"人";
+ $("value").textContent=Math.floor(totalValue())+"G";
+ $("income").textContent=r.totalIncome+"G";
+ $("day").textContent=data.day+"日";
+ renderDetails();
+}
+function renderDetails(){
+ const p=properties().find(v=>v.id===selected);
+ $("upgradeBtn").disabled=!p;$("repairBtn").disabled=!p;
+ if(!p){$("details").textContent="マップから物件を選択してください。";return;}
+ const t=TYPES[p.type];
+ $("details").innerHTML="<b>"+t.icon+" "+t.name+"</b><br>レベル："+p.level+
+ "<br>耐久度："+Math.round(p.condition)+"%<br>入居者："+p.tenants+"/"+t.capacity*p.level+
+ "<br>状態："+(p.renting?"賃貸中":"募集停止")+
+ "<br>推定価値："+Math.floor(t.value*p.level*p.condition/100)+"G";
+}
+function setupButtons(){
+ $("buildButtons").innerHTML="";
+ Object.keys(TYPES).forEach(type=>{
+  const t=TYPES[type],b=document.createElement("button");
+  b.textContent=t.icon+" "+t.name+" "+t.cost+"G";
+  b.onclick=()=>{
+   mode=type;
+   document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));
+   b.classList.add("active");notify(t.name+"を建設する場所を選択してください。");
+  };
+  $("buildButtons").appendChild(b);
+ });
+}
+function clickCell(x,y){
+ const p=at(x,y);
+ if(mode!=="select"){
+  if(occupied(x,y)){notify("その場所には建設できません。");return;}
+  buildProperty(mode,x,y);mode="select";
+  document.querySelectorAll("#buildButtons button").forEach(v=>v.classList.remove("active"));return;
+ }
+ selected=p?p.id:null;render();if(!p)notify("空き地です。");
+}
+function buildProperty(type,x,y){
+ const t=TYPES[type];if(!t)return;
+ if(data.money<t.cost){notify("所持金が足りません。");return;}
+ data.money-=t.cost;
+ const p={id:"property_"+Date.now()+"_"+Math.floor(Math.random()*9999),type,x,y,level:1,condition:100,tenants:0,renting:false,advertised:false};
+ properties().push(p);selected=p.id;save();render();notify(t.name+"を建設しました。");
+}
+function upgradeSelected(){
+ const p=properties().find(v=>v.id===selected);if(!p)return;
+ const cost=600*p.level;
+ if(data.money<cost){notify("改良費用が足りません。");return;}
+ data.money-=cost;p.level++;p.condition=Math.min(100,p.condition+5);
+ save();render();notify("物件を改良しました。");
+}
+function repairSelected(){
+ const p=properties().find(v=>v.id===selected);if(!p)return;
+ if(p.condition>=100){notify("修繕の必要はありません。");return;}
+ const cost=Math.ceil((100-p.condition)*4);
+ if(data.money<cost){notify("修繕費用が足りません。");return;}
+ data.money-=cost;p.condition=100;save();render();notify("物件を修繕しました。");
+}
+function rentSelected(){
+ const p=properties().find(v=>v.id===selected);if(!p)return;
+ p.renting=true;save();render();notify(TYPES[p.type].name+"の賃貸募集を開始しました。");
+}
+function sellSelected(){
+ const p=properties().find(v=>v.id===selected);if(!p)return;
+ const value=Math.floor(TYPES[p.type].value*p.level*p.condition/100);
+ if(p.tenants>0){notify("入居者がいる物件は売却できません。先に退去してもらってください。");return;}
+ data.money+=value;data.realEstate.totalSales+=value;
+ data.realEstate.totalIncome+=value;data.realEstate.properties=properties().filter(v=>v.id!==selected);
+ selected=null;save();render();notify("物件を"+value+"Gで売却しました。");
+}
+function findTenants(){
+ const candidates=properties().filter(p=>p.renting&&p.condition>20&&p.tenants<TYPES[p.type].capacity*p.level);
+ if(!candidates.length){notify("入居可能な募集物件がありません。物件を選択して賃貸募集してください。");return;}
+ let count=0;
+ candidates.forEach(p=>{
+  const vacancy=TYPES[p.type].capacity*p.level-p.tenants;
+  const amount=Math.min(vacancy,Math.max(1,Math.floor((data.realEstate.reputation+data.realEstate.campaign)/25)));
+  p.tenants+=amount;count+=amount;
+ });
+ data.realEstate.reputation=Math.min(100,data.realEstate.reputation+2);
+ save();render();notify(count+"人の入居者が決まりました。");
+}
+function collectRent(){
+ const r=data.realEstate;
+ if(r.rentCollectedDay===data.day){notify("本日の家賃は回収済みです。");return;}
+ const amount=properties().reduce((s,p)=>s+(p.renting?p.tenants*TYPES[p.type].rent*p.level:0),0);
+ if(amount<=0){notify("回収できる家賃がありません。");return;}
+ data.money+=amount;r.totalIncome+=amount;r.lastRent=amount;r.rentCollectedDay=data.day;
+ save();render();notify("家賃"+amount+"Gを回収しました。");
+}
+function renovate(){
+ const list=properties().filter(p=>p.condition<100);
+ if(!list.length){notify("リフォームが必要な物件はありません。");return;}
+ const cost=list.reduce((s,p)=>s+Math.ceil((100-p.condition)*2),0);
+ if(data.money<cost){notify("一括リフォーム費用が足りません。");return;}
+ data.money-=cost;list.forEach(p=>p.condition=100);
+ save();render();notify(list.length+"件をリフォームしました。費用："+cost+"G。");
+}
+function marketCampaign(){
+ const r=data.realEstate,cost=300;
+ if(data.money<cost){notify("広告費が足りません。");return;}
+ data.money-=cost;r.campaign=Math.min(100,r.campaign+15);
+ r.reputation=Math.min(100,r.reputation+5);
+ save();render();notify("不動産広告を実施しました。募集効果が上がりました。");
+}
+function advanceDay(){
+ data.day++;let upkeep=0;
+ properties().forEach(p=>{
+  p.condition=Math.max(0,p.condition-(p.tenants>0?1:0.5));
+  if(p.renting)upkeep+=p.tenants*2;
+ });
+ data.money=Math.max(0,data.money-upkeep);
+ data.realEstate.lastRent=0;
+ save();render();notify("1日経過。物件管理費："+upkeep+"G。");
+}
+function showReport(){
+ const r=data.realEstate;
+ notify("【不動産都市レポート】\n"+
+ "物件数："+properties().length+"件\n入居者："+totalTenants()+"人\n"+
+ "物件総価値："+Math.floor(totalValue())+"G\n"+
+ "賃貸募集中："+properties().filter(p=>p.renting).length+"件\n"+
+ "累計家賃・売却収益："+r.totalIncome+"G\n累計売却額："+r.totalSales+"G\n"+
+ "不動産評判："+r.reputation);
+}
+load();setupButtons();render();$("message").textContent=message;
+</script>
+</body>
+</html>
