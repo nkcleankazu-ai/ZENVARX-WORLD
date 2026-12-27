@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101b2a">
+<title>ZENVARX WORLD — A LIVING CONTINENT</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2a;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;touch-action:none}
+button{font:inherit;color:inherit;border:1px solid #ffffff35;background:#142438df;border-radius:12px;padding:10px 13px}
+button:active{background:#b99a55;color:#101b2a}
+#game{position:fixed;inset:0}
+#hud{position:fixed;top:env(safe-area-inset-top,8px);left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
+.panel{background:#101b2acc;border:1px solid #d4b56b66;border-radius:13px;padding:9px 12px;backdrop-filter:blur(8px);box-shadow:0 5px 20px #0005}
+.brand{font-weight:900;letter-spacing:2px;color:#e7ca83;font-size:14px}
+.sub{font-size:10px;color:#c6d0d9;margin-top:3px}
+#stats{font-size:11px;line-height:1.8;text-align:right}
+#toolbar{position:fixed;top:75px;right:10px;display:flex;flex-direction:column;gap:7px;z-index:6}
+#toolbar button{font-size:11px;min-width:82px}
+#bottom{position:fixed;bottom:calc(env(safe-area-inset-bottom,8px) + 10px);left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-end;z-index:6;pointer-events:none}
+#bottom>*{pointer-events:auto}
+#actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
+#actions button{font-size:11px;padding:10px}
+#joystick{width:116px;height:116px;border-radius:50%;border:2px solid #ffffff55;background:#14243877;position:relative;touch-action:none}
+#stick{position:absolute;width:46px;height:46px;border-radius:50%;background:#d8bd7b;border:2px solid #fff9;left:33px;top:33px;box-shadow:0 3px 12px #0008}
+#toast{position:fixed;top:42%;left:50%;transform:translate(-50%,-50%);background:#101b2aee;border:1px solid #d8bd7b;border-radius:12px;padding:12px 18px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center;font-size:13px}
+#buildPanel,#bagPanel,#mapPanel{display:none;position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,420px);max-height:75vh;overflow:auto;background:#101b2af2;border:1px solid #d8bd7b;border-radius:18px;padding:16px;box-shadow:0 12px 50px #000b}
+#buildPanel h3,#bagPanel h3,#mapPanel h3{margin:0 0 12px;color:#e7ca83}
+.panelGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.panelGrid button{min-height:48px}
+.close{float:right}
+#mapCanvas{width:100%;height:auto;background:#263c32;border:1px solid #ffffff44;border-radius:10px}
+#help{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:15;width:min(88vw,390px);background:#101b2af5;border:1px solid #d8bd7b;border-radius:18px;padding:20px;text-align:center}
+#help h2{color:#e7ca83;letter-spacing:2px}
+#help p{font-size:13px;line-height:1.8;color:#d3dce3}
+#help button{margin-top:8px;background:#b99a55;color:#101b2a;font-weight:800}
+.hidden{display:none!important}
+@media(max-width:600px){#toolbar{top:70px}#toolbar button{padding:9px 8px;min-width:72px}#stats{font-size:10px}#joystick{width:108px;height:108px}#stick{left:30px;top:30px}}
+</style>
+<script type="importmap">
+{
+ "imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+ }
+}
+</script>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud">
+ <div class="panel">
+  <div class="brand">ZENVARX WORLD</div>
+  <div class="sub">A LIVING CONTINENT · BUILD YOUR OWN LIFE</div>
+ </div>
+ <div class="panel" id="stats">
+  <div>木材 <span id="wood">0</span>　石材 <span id="stone">0</span></div>
+  <div>コイン <span id="coins">100</span>　魚 <span id="fish">0</span></div>
+  <div id="worldStatus">街づくり 0% · 建築 0</div>
+ </div>
+</div>
+
+<div id="toolbar">
+ <button id="buildToggle">🏗 街づくり</button>
+ <button id="bagToggle">🎒 持ち物</button>
+ <button id="mapToggle">🗺 マップ</button>
+ <button id="saveButton">💾 セーブ</button>
+</div>
+
+<div id="bottom">
+ <div id="joystick"><div id="stick"></div></div>
+ <div id="actions">
+  <button id="jumpButton">ジャンプ</button>
+  <button id="runButton">走る</button>
+  <button id="interactButton">採集</button>
+ </div>
+</div>
+
+<div id="toast"></div>
+
+<div id="buildPanel">
+ <button class="close" data-close="buildPanel">閉じる</button>
+ <h3>街づくり・建築</h3>
+ <div class="panelGrid">
+  <button data-build="住宅">🏠 住宅<br><small>木材10・石材5</small></button>
+  <button data-build="店舗">🏪 店舗<br><small>木材15・石材8</small></button>
+  <button data-build="工房">🔨 工房<br><small>木材12・石材12</small></button>
+  <button data-build="広場">🏛 広場<br><small>木材8・石材15</small></button>
+  <button data-build="道路">🛣 道路<br><small>木材2・石材2</small></button>
+  <button data-build="撤去">🧹 建物を撤去</button>
+ </div>
+ <p class="sub">建築物を選ぶと、プレイヤーの前方に配置します。</p>
+</div>
+
+<div id="bagPanel">
+ <button class="close" data-close="bagPanel">閉じる</button>
+ <h3>持ち物・道具</h3>
+ <div id="inventoryText"></div>
+ <div class="panelGrid">
+  <button id="buyRod">🎣 釣り竿を購入 30コイン</button>
+  <button id="craftAxe">🪓 木こりの斧を作成</button>
+  <button id="sellFish">🐟 魚を売る</button>
+  <button id="eatFish">🍽 魚を食べる</button>
+ </div>
+</div>
+
+<div id="mapPanel">
+ <button class="close" data-close="mapPanel">閉じる</button>
+ <h3>大陸マップ</h3>
+ <canvas id="mapCanvas" width="600" height="420"></canvas>
+ <p class="sub">まだ誰の街でもない。ここから大陸を開拓しよう。</p>
+</div>
+
+<div id="help">
+ <div class="brand">WELCOME TO ZENVARX WORLD</div>
+ <h2>まだ誰の街でもない。</h2>
+ <p>広大な大陸を歩き、素材を集め、自分の土地を育てよう。<br>家を建て、道をつなぎ、仲間と新しい街を作ろう。</p>
+ <p>左のスティック：移動<br>画面をスワイプ：視点変更<br>採集：近くの素材を集める</p>
+ <button id="startButton">大陸に降り立つ</button>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+const $ = id => document.getElementById(id);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9bc6df);
+scene.fog = new THREE.Fog(0x9bc6df,90,360);
+
+const camera = new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,900);
+const renderer = new THREE.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
+$("game").appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(0xd9edff,0x526044,2.0);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffedcf,2.2);
+sun.position.set(-80,120,65);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-130;
+sun.shadow.camera.right=130;
+sun.shadow.camera.top=130;
+sun.shadow.camera.bottom=-130;
+scene.add(sun);
+
+const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+const grassMat=mat(0x527b48);
+const darkGrassMat=mat(0x3d6740);
+const sandMat=mat(0xc7b27b);
+const waterMat=new THREE.MeshStandardMaterial({color:0x398eae,roughness:.25,metalness:.12,transparent:true,opacity:.88});
+const woodMat=mat(0x765034);
+const leafMat=mat(0x315f3c);
+const stoneMat=mat(0x777e7d);
+
+function terrainHeight(x,z){
+ const rolling=Math.sin(x*.025)*2.8+Math.cos(z*.032)*2.5+Math.sin((x+z)*.018)*2.2;
+ const hills=Math.max(0,Math.sin(x*.009+1)*Math.cos(z*.012))*10;
+ const riverDistance=Math.abs(z-(Math.sin(x*.012)*13+Math.sin(x*.027)*4));
+ const riverDip=Math.max(0,1-riverDistance/18)*3.5;
+ return rolling+hills-riverDip;
+}
+const terrainGeo=new THREE.PlaneGeometry(620,620,180,180);
+terrainGeo.rotateX(-Math.PI/2);
+const positions=terrainGeo.attributes.position;
+for(let i=0;i<positions.count;i++){
+ const x=positions.getX(i),z=positions.getZ(i);
+ positions.setY(i,terrainHeight(x,z));
+}
+terrainGeo.computeVertexNormals();
+const terrain=new THREE.Mesh(terrainGeo,grassMat);
+terrain.receiveShadow=true;
+scene.add(terrain);
+
+function riverZ(x){return Math.sin(x*.012)*13+Math.sin(x*.027)*4;}
+const riverPoints=[];
+for(let x=-300;x<=300;x+=5)riverPoints.push(new THREE.Vector3(x,terrainHeight(x,riverZ(x))+.18,riverZ(x)));
+const riverCurve=new THREE.CatmullRomCurve3(riverPoints);
+const river=new THREE.Mesh(new THREE.TubeGeometry(riverCurve,260,5.5,10,false),waterMat);
+river.position.y=-.25;
+scene.add(river);
+
+const groundRing=new THREE.Mesh(new THREE.CircleGeometry(310,96),sandMat);
+groundRing.rotation.x=-Math.PI/2;
+groundRing.position.y=-1.5;
+scene.add(groundRing);
+
+function makeBox(w,h,d,material,x,y,z,parent=scene){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ parent.add(mesh);
+ return mesh;
+}
+
+function makeTree(x,z,scale=1){
+ const y=terrainHeight(x,z);
+ const group=new THREE.Group();
+ group.position.set(x,y,z);
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22*scale,.34*scale,3.2*scale,7),woodMat);
+ trunk.position.y=1.6*scale;
+ trunk.castShadow=true;
+ group.add(trunk);
+ for(let i=0;i<3;i++){
+  const crown=new THREE.Mesh(new THREE.ConeGeometry((2.1-i*.25)*scale,3.1*scale,8),leafMat);
+  crown.position.y=(3.3+i*1.05)*scale;
+  crown.castShadow=true;
+  group.add(crown);
+ }
+ scene.add(group);
+ return group;
+}
+
+function makeRock(x,z,scale=1){
+ const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(scale,1),stoneMat);
+ rock.position.set(x,terrainHeight(x,z)+scale*.55,z);
+ rock.scale.set(1.2,.8,1);
+ rock.rotation.set(Math.random(),Math.random(),Math.random());
+ rock.castShadow=true;
+ rock.receiveShadow=true;
+ scene.add(rock);
+ return rock;
+}
+
+const trees=[],rocks=[];
+for(let i=0;i<260;i++){
+ const x=(Math.random()-.5)*540;
+ const z=(Math.random()-.5)*540;
+ if(Math.abs(z-riverZ(x))<15)continue;
+ if(Math.hypot(x,z)<18)continue;
+ trees.push(makeTree(x,z,.7+Math.random()*.8));
+}
+for(let i=0;i<90;i++){
+ const x=(Math.random()-.5)*500,z=(Math.random()-.5)*500;
+ if(Math.abs(z-riverZ(x))<12)continue;
+ rocks.push(makeRock(x,z,.5+Math.random()*1.2));
+}// ===== プレイヤー・キャラクター =====
+const player=new THREE.Group();
+const skinMat=mat(0xe8b995);
+const shirtMat=mat(0x263e66);
+const pantsMat=mat(0x303746);
+const hairMat=mat(0x29252b);
+const shoeMat=mat(0x252525);
+
+const body=makeBox(.85,1.05,.48,shirtMat,0,1.55,0,player);
+body.position.y=1.55;
+const head=new THREE.Mesh(new THREE.SphereGeometry(.34,16,12),skinMat);
+head.position.y=2.35;
+head.castShadow=true;
+player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.355,16,10,0,Math.PI*2,0,Math.PI*.55),hairMat);
+hair.position.y=2.43;
+hair.castShadow=true;
+player.add(hair);
+const leftLeg=makeBox(.27,.78,.3,pantsMat,-.23,.62,0,player);
+const rightLeg=makeBox(.27,.78,.3,pantsMat,.23,.62,0,player);
+const leftArm=makeBox(.23,.82,.25,skinMat,-.57,1.55,0,player);
+const rightArm=makeBox(.23,.82,.25,skinMat,.57,1.55,0,player);
+makeBox(.3,.18,.42,shoeMat,-.23,.13,.07,player);
+makeBox(.3,.18,.42,shoeMat,.23,.13,.07,player);
+player.position.set(0,terrainHeight(0,0),0);
+scene.add(player);
+
+// ===== 自転車 =====
+const bicycle=new THREE.Group();
+const bikeFrame=mat(0xc39b4c,.45);
+const tireMat=new THREE.MeshStandardMaterial({color:0x17191d,roughness:.95});
+const metalMat=mat(0xb8c1c7,.35);
+function makeWheel(z){
+ const wheel=new THREE.Group();
+ const tire=new THREE.Mesh(new THREE.TorusGeometry(.48,.075,10,28),tireMat);
+ tire.rotation.y=Math.PI/2;
+ wheel.add(tire);
+ const hub=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.16,12),metalMat);
+ hub.rotation.z=Math.PI/2;
+ wheel.add(hub);
+ wheel.position.set(0,.5,z);
+ bicycle.add(wheel);
+ return wheel;
+}
+const rearWheel=makeWheel(-.85);
+const frontWheel=makeWheel(.85);
+makeBox(.09,.09,1.2,bikeFrame,0,.95,0,bicycle);
+makeBox(.08,.75,.08,bikeFrame,0,1.2,.65,bicycle);
+makeBox(.08,.7,.08,bikeFrame,0,1.2,-.55,bicycle);
+makeBox(.65,.07,.08,metalMat,0,1.65,.8,bicycle);
+bicycle.position.set(3,terrainHeight(3,0),0);
+bicycle.visible=false;
+scene.add(bicycle);
+
+let riding=false;
+let bikeSpeed=0;
+
+// ===== 動物 =====
+const animals=[];
+function makeAnimal(x,z,type){
+ const group=new THREE.Group();
+ const fur=mat(type==="鹿"?0x98704a:0xaaa99a);
+ const belly=mat(0xd8c7a9);
+ const torso=new THREE.Mesh(new THREE.SphereGeometry(type==="鹿"?.65:.48,12,10),fur);
+ torso.scale.set(1,.8,1.5);
+ torso.position.y=.85;
+ torso.castShadow=true;
+ group.add(torso);
+ const neck=new THREE.Mesh(new THREE.CylinderGeometry(.18,.27,.7,8),fur);
+ neck.position.set(0,1.2,.45);
+ neck.rotation.x=-.35;
+ group.add(neck);
+ const face=new THREE.Mesh(new THREE.SphereGeometry(.24,10,8),fur);
+ face.position.set(0,1.5,.68);
+ group.add(face);
+ for(let i=0;i<4;i++){
+  const leg=makeBox(.13,.55,.14,fur,(i%2?-.22:.22),.35,i<2?-.35:.35,group);
+  leg.position.y=.35;
+ }
+ if(type==="鹿"){
+  for(const side of [-1,1]){
+   const horn=new THREE.Mesh(new THREE.CylinderGeometry(.025,.055,.55,5),mat(0x4b3423));
+   horn.position.set(side*.16,1.92,.63);
+   horn.rotation.z=side*.35;
+   group.add(horn);
+  }
+ }
+ group.position.set(x,terrainHeight(x,z),z);
+ scene.add(group);
+ animals.push({group,x,z,type,phase:Math.random()*6});
+}
+for(let i=0;i<18;i++){
+ const x=(Math.random()-.5)*450,z=(Math.random()-.5)*450;
+ if(Math.abs(z-riverZ(x))>20)makeAnimal(x,z,i%3===0?"鹿":"うさぎ");
+}
+
+// ===== 採集ポイント =====
+const resourceObjects=[];
+function makeResource(x,z,type){
+ const group=new THREE.Group();
+ group.position.set(x,terrainHeight(x,z),z);
+ if(type==="木材"){
+  const log=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,1.5,8),woodMat);
+  log.rotation.z=Math.PI/2;
+  log.position.y=.25;
+  group.add(log);
+ }else{
+  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.55,0),stoneMat);
+  rock.position.y=.35;
+  group.add(rock);
+ }
+ scene.add(group);
+ resourceObjects.push({group,type,active:true});
+}
+for(let i=0;i<45;i++){
+ const x=(Math.random()-.5)*250,z=(Math.random()-.5)*250;
+ if(Math.abs(z-riverZ(x))>13)makeResource(x,z,i%2===0?"木材":"石材");
+}
+
+// ===== ゲームデータ =====
+const inventory={
+ wood:0,
+ stone:0,
+ coins:100,
+ fish:0,
+ rod:false,
+ axe:false,
+ food:0
+};
+const buildings=[];
+let selectedBuild="住宅";
+let buildMode=false;
+let removeMode=false;
+let running=false;
+let jumping=false;
+let verticalVelocity=0;
+let playerYaw=0;
+let cameraYaw=0;
+let cameraPitch=.28;
+let moveX=0,moveZ=0;
+let gameStarted=false;
+let gameTime=0;
+let toastTimer=null;
+
+function toast(message){
+ const el=$("toast");
+ el.textContent=message;
+ el.style.opacity="1";
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>el.style.opacity="0",1900);
+}
+function updateHUD(){
+ $("wood").textContent=inventory.wood;
+ $("stone").textContent=inventory.stone;
+ $("coins").textContent=inventory.coins;
+ $("fish").textContent=inventory.fish;
+ $("worldStatus").textContent=`街づくり ${Math.min(100,buildings.length*5)}% · 建築 ${buildings.length}`;
+ $("inventoryText").innerHTML=
+ `木材：${inventory.wood}<br>石材：${inventory.stone}<br>コイン：${inventory.coins}<br>魚：${inventory.fish}<br>釣り竿：${inventory.rod?"所持":"未所持"}<br>斧：${inventory.axe?"所持":"未所持"}`;
+}
+function saveWorld(){
+ const data={
+  inventory,
+  buildings:buildings.map(b=>({type:b.userData.type,x:b.position.x,z:b.position.z,rotation:b.rotation.y})),
+  player:{x:player.position.x,z:player.position.z,yaw:playerYaw}
+ };
+ try{
+  localStorage.setItem("zenvarx_world_integrated_v1",JSON.stringify(data));
+  toast("世界を保存しました");
+ }catch(e){toast("保存できませんでした");}
+}
+function loadWorld(){
+ try{
+  const raw=localStorage.getItem("zenvarx_world_integrated_v1");
+  if(!raw)return;
+  const data=JSON.parse(raw);
+  if(data.inventory)Object.assign(inventory,data.inventory);
+  if(data.player){
+   player.position.set(data.player.x,terrainHeight(data.player.x,data.player.z),data.player.z);
+   playerYaw=data.player.yaw||0;
+  }
+  if(Array.isArray(data.buildings)){
+   data.buildings.forEach(item=>createBuilding(item.type,item.x,item.z,item.rotation||0,false));
+  }
+ }catch(e){console.warn("セーブデータを読み込めません",e);}
+ updateHUD();
+}
+
+// ===== 建築 =====
+const buildingMaterials={
+ "住宅":mat(0xb77e52),
+ "店舗":mat(0x8a9da9),
+ "工房":mat(0x80654b),
+ "広場":mat(0xb4a77e),
+ "道路":mat(0x555b60)
+};
+function createBuilding(type,x,z,rotation=0,notify=true){
+ const group=new THREE.Group();
+ group.userData.type=type;
+ const y=terrainHeight(x,z);
+ if(type==="道路"){
+  const road=new THREE.Mesh(new THREE.BoxGeometry(5,.18,5),buildingMaterials[type]);
+  road.position.y=.08;
+  group.add(road);
+ }else if(type==="広場"){
+  const base=new THREE.Mesh(new THREE.BoxGeometry(9,.25,9),buildingMaterials[type]);
+  base.position.y=.12;
+  group.add(base);
+  for(let i=0;i<4;i++){
+   const post=makeBox(.22,1.4,.22,woodMat,(i%2?3.7:-3.7),.9,(i<2?3.7:-3.7),group);
+  }
+ }else{
+  const width=type==="住宅"?4.5:5.5;
+  const depth=type==="住宅"?4:5;
+  const base=new THREE.Mesh(new THREE.BoxGeometry(width,2.8,depth),buildingMaterials[type]);
+  base.position.y=1.4;
+  base.castShadow=true;
+  base.receiveShadow=true;
+  group.add(base);
+  const roof=new THREE.Mesh(new THREE.ConeGeometry(width*.78,1.8,4),mat(type==="店舗"?0x4b5960:0x65432f));
+  roof.position.y=3.65;
+  roof.rotation.y=Math.PI/4;
+  roof.scale.z=depth/width;
+  roof.castShadow=true;
+  group.add(roof);
+  const door=makeBox(.85,1.7,.12,woodMat,0,.85,depth/2+.07,group);
+  const windowMat=new THREE.MeshStandardMaterial({color:0x8fd2e6,metalness:.2,roughness:.25});
+  makeBox(.9,.75,.1,windowMat,-1.25,1.8,depth/2+.08,group);
+  makeBox(.9,.75,.1,windowMat,1.25,1.8,depth/2+.08,group);
+  if(type==="店舗")makeBox(2,.35,.5,mat(0xe4c778),0,2.7,depth/2+.28,group);
+  if(type==="工房"){
+   const chimney=makeBox(.6,1.8,.6,stoneMat,1.6,3.8,-1.2,group);
+  }
+ }
+ group.position.set(x,y,z);
+ group.rotation.y=rotation;
+ scene.add(group);
+ buildings.push(group);
+ if(notify){updateHUD();toast(type+"を建築しました");}
+ return group;
+}
+function placeBuilding(){
+ const direction=new THREE.Vector3(Math.sin(playerYaw),0,Math.cos(playerYaw));
+ const x=player.position.x+direction.x*7;
+ const z=player.position.z+direction.z*7;
+ if(removeMode){
+  let nearest=null,best=8;
+  for(const b of buildings){
+   const d=Math.hypot(b.position.x-x,b.position.z-z);
+   if(d<best){best=d;nearest=b;}
+  }
+  if(nearest){
+   scene.remove(nearest);
+   buildings.splice(buildings.indexOf(nearest),1);
+   toast("建築物を撤去しました");
+   updateHUD();
+  }else toast("近くに建築物がありません");
+  return;
+ }
+ const costs={
+  "住宅":[10,5],"店舗":[15,8],"工房":[12,12],"広場":[8,15],"道路":[2,2]
+ };
+ const cost=costs[selectedBuild];
+ if(!cost)return;
+ if(inventory.wood<cost[0]||inventory.stone<cost[1]){
+  toast("素材が足りません");
+  return;
+ }
+ inventory.wood-=cost[0];
+ inventory.stone-=cost[1];
+ createBuilding(selectedBuild,x,z);
+ updateHUD();
+}// ===== 素材採集・釣り・道具 =====
+function collectResource(){
+ let nearest=null,best=5;
+ for(const item of resourceObjects){
+  if(!item.active)continue;
+  const d=player.position.distanceTo(item.group.position);
+  if(d<best){best=d;nearest=item;}
+ }
+ if(nearest){
+  nearest.active=false;
+  scene.remove(nearest.group);
+  if(nearest.type==="木材")inventory.wood+=3;
+  else inventory.stone+=2;
+  toast(nearest.type+"を採集しました");
+  updateHUD();
+  return;
+ }
+ let tree=null,treeDist=5;
+ for(const t of trees){
+  const d=player.position.distanceTo(t.position);
+  if(d<treeDist){tree=t;treeDist=d;}
+ }
+ if(tree&&inventory.axe){
+  scene.remove(tree);
+  trees.splice(trees.indexOf(tree),1);
+  inventory.wood+=5;
+  toast("木を切りました。木材+5");
+  updateHUD();
+  return;
+ }
+ const nearRiver=Math.abs(player.position.z-riverZ(player.position.x))<10;
+ if(nearRiver&&inventory.rod){
+  if(Math.random()<.72){
+   inventory.fish++;
+   toast("魚が釣れました！");
+  }else toast("魚はかかりませんでした");
+  updateHUD();
+  return;
+ }
+ if(nearRiver&&!inventory.rod){
+  toast("釣り竿が必要です");
+  return;
+ }
+ toast("近くに採集できるものがありません");
+}
+function buyRod(){
+ if(inventory.rod){toast("釣り竿は所持しています");return;}
+ if(inventory.coins<30){toast("コインが足りません");return;}
+ inventory.coins-=30;
+ inventory.rod=true;
+ updateHUD();
+ toast("釣り竿を購入しました");
+}
+function craftAxe(){
+ if(inventory.axe){toast("斧はすでに所持しています");return;}
+ if(inventory.wood<5||inventory.stone<3){
+  toast("木材5・石材3が必要です");return;
+ }
+ inventory.wood-=5;
+ inventory.stone-=3;
+ inventory.axe=true;
+ updateHUD();
+ toast("斧を作成しました");
+}
+function sellFish(){
+ if(inventory.fish<=0){toast("売る魚がありません");return;}
+ const amount=inventory.fish*18;
+ inventory.coins+=amount;
+ inventory.fish=0;
+ updateHUD();
+ toast(amount+"コインで魚を売りました");
+}
+function eatFish(){
+ if(inventory.fish<=0){toast("食べられる魚がありません");return;}
+ inventory.fish--;
+ inventory.food++;
+ updateHUD();
+ toast("魚を食べました");
+}
+
+// ===== UI操作 =====
+$("buildToggle").addEventListener("click",()=>{
+ buildMode=!buildMode;
+ $("buildPanel").style.display=buildMode?"block":"none";
+});
+$("bagToggle").addEventListener("click",()=>{
+ $("bagPanel").style.display="block";
+ updateHUD();
+});
+$("mapToggle").addEventListener("click",()=>{
+ const panel=$("mapPanel");
+ panel.style.display=panel.style.display==="block"?"none":"block";
+ drawMap();
+});
+$("saveButton").addEventListener("click",saveWorld);
+document.querySelectorAll("[data-close]").forEach(button=>{
+ button.addEventListener("click",()=>{
+  $(button.dataset.close).style.display="none";
+  if(button.dataset.close==="buildPanel")buildMode=false;
+ });
+});
+document.querySelectorAll("[data-build]").forEach(button=>{
+ button.addEventListener("click",()=>{
+  const choice=button.dataset.build;
+  if(choice==="撤去"){
+   removeMode=true;
+   buildMode=false;
+   $("buildPanel").style.display="none";
+   toast("撤去したい建物に近づいて採集ボタンを押してください");
+  }else{
+   selectedBuild=choice;
+   removeMode=false;
+   buildMode=false;
+   $("buildPanel").style.display="none";
+   placeBuilding();
+  }
+ });
+});
+$("buyRod").addEventListener("click",buyRod);
+$("craftAxe").addEventListener("click",craftAxe);
+$("sellFish").addEventListener("click",sellFish);
+$("eatFish").addEventListener("click",eatFish);
+$("interactButton").addEventListener("click",()=>{
+ if(removeMode){
+  let nearest=null,best=9;
+  for(const b of buildings){
+   const d=player.position.distanceTo(b.position);
+   if(d<best){best=d;nearest=b;}
+  }
+  if(nearest){
+   scene.remove(nearest);
+   buildings.splice(buildings.indexOf(nearest),1);
+   removeMode=false;
+   toast("建築物を撤去しました");
+   updateHUD();
+  }else toast("建築物に近づいてください");
+ }else if(buildMode){
+  placeBuilding();
+ }else{
+  collectResource();
+ }
+});
+$("jumpButton").addEventListener("click",()=>{
+ if(!jumping){jumping=true;verticalVelocity=8;}
+});
+$("runButton").addEventListener("click",()=>{
+ running=!running;
+ $("runButton").textContent=running?"歩く":"走る";
+});
+
+// ===== マップ =====
+function drawMap(){
+ const canvas=$("mapCanvas");
+ const ctx=canvas.getContext("2d");
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle="#365a3c";
+ ctx.fillRect(0,0,600,420);
+ ctx.strokeStyle="#428cac";
+ ctx.lineWidth=18;
+ ctx.beginPath();
+ for(let x=0;x<=600;x+=4){
+  const worldX=x-300;
+  const z=riverZ(worldX);
+  const py=210+z*.65;
+  if(x===0)ctx.moveTo(x,py);else ctx.lineTo(x,py);
+ }
+ ctx.stroke();
+ ctx.fillStyle="#c8b77d";
+ for(const b of buildings){
+  const x=300+b.position.x*.75;
+  const y=210+b.position.z*.65;
+  ctx.fillRect(x-4,y-4,8,8);
+ }
+ ctx.fillStyle="#fff";
+ ctx.beginPath();
+ ctx.arc(300+player.position.x*.75,210+player.position.z*.65,7,0,Math.PI*2);
+ ctx.fill();
+ ctx.fillStyle="#f0d28b";
+ ctx.font="13px sans-serif";
+ ctx.fillText("あなた",310+player.position.x*.75,205+player.position.z*.65);
+}
+
+// ===== タッチ移動スティック =====
+const joystick=$("joystick");
+const stick=$("stick");
+let joystickActive=false;
+let joyPointer=null;
+function updateJoystick(e){
+ const rect=joystick.getBoundingClientRect();
+ const cx=rect.left+rect.width/2;
+ const cy=rect.top+rect.height/2;
+ let dx=e.clientX-cx,dy=e.clientY-cy;
+ const max=34;
+ const length=Math.hypot(dx,dy);
+ if(length>max){dx=dx/length*max;dy=dy/length*max;}
+ stick.style.transform=`translate(${dx}px,${dy}px)`;
+ moveX=dx/max;
+ moveZ=dy/max;
+}
+joystick.addEventListener("pointerdown",e=>{
+ joystickActive=true;
+ joyPointer=e.pointerId;
+ joystick.setPointerCapture(e.pointerId);
+ updateJoystick(e);
+});
+joystick.addEventListener("pointermove",e=>{
+ if(joystickActive&&e.pointerId===joyPointer)updateJoystick(e);
+});
+function releaseJoystick(){
+ joystickActive=false;
+ joyPointer=null;
+ moveX=0;moveZ=0;
+ stick.style.transform="translate(0,0)";
+}
+joystick.addEventListener("pointerup",releaseJoystick);
+joystick.addEventListener("pointercancel",releaseJoystick);
+joystick.addEventListener("lostpointercapture",releaseJoystick);
+
+// ===== 視点操作 =====
+let lookPointer=null;
+let lastLookX=0,lastLookY=0;
+renderer.domElement.addEventListener("pointerdown",e=>{
+ if(e.clientX<innerWidth*.28&&e.clientY>innerHeight*.55)return;
+ lookPointer=e.pointerId;
+ lastLookX=e.clientX;
+ lastLookY=e.clientY;
+ renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener("pointermove",e=>{
+ if(lookPointer!==e.pointerId)return;
+ const dx=e.clientX-lastLookX;
+ const dy=e.clientY-lastLookY;
+ lastLookX=e.clientX;
+ lastLookY=e.clientY;
+ cameraYaw-=dx*.005;
+ cameraPitch=THREE.MathUtils.clamp(cameraPitch+dy*.003,-.05,.8);
+});
+function stopLook(e){
+ if(lookPointer===e.pointerId)lookPointer=null;
+}
+renderer.domElement.addEventListener("pointerup",stopLook);
+renderer.domElement.addEventListener("pointercancel",stopLook);
+
+// ===== キーボード操作 =====
+const keys={};
+window.addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.key===" "&&!jumping){jumping=true;verticalVelocity=8;}
+ if(e.key.toLowerCase()==="e")collectResource();
+ if(e.key.toLowerCase()==="b"){
+  buildMode=!buildMode;
+  $("buildPanel").style.display=buildMode?"block":"none";
+ }
+});
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+// ===== 自転車の乗り降り =====
+function toggleBike(){
+ if(!riding){
+  if(player.position.distanceTo(bicycle.position)>4){
+   toast("自転車に近づいてください");return;
+  }
+  riding=true;
+  player.visible=false;
+  bicycle.visible=true;
+  bicycle.position.copy(player.position);
+  bicycle.position.y=terrainHeight(player.position.x,player.position.z);
+  toast("自転車に乗りました");
+ }else{
+  riding=false;
+  player.visible=true;
+  player.position.x=bicycle.position.x+1.5;
+  player.position.z=bicycle.position.z;
+  player.position.y=terrainHeight(player.position.x,player.position.z);
+  bicycle.visible=false;
+  toast("自転車を降りました");
+ }
+}
+window.addEventListener("keydown",e=>{
+ if(e.key.toLowerCase()==="f")toggleBike();
+});// ===== 昼夜・空・環境 =====
+const skyDay=new THREE.Color(0x9bc6df);
+const skyNight=new THREE.Color(0x101b2a);
+const clock=new THREE.Clock();
+let dayProgress=.28;
+
+function updateEnvironment(dt){
+ dayProgress=(dayProgress+dt*.003)%1;
+ const sunAngle=dayProgress*Math.PI*2;
+ sun.position.set(Math.cos(sunAngle)*100,Math.sin(sunAngle)*120,60);
+ const daylight=THREE.MathUtils.clamp(Math.sin(sunAngle)*.8+.25,.12,1);
+ sun.intensity=daylight*2.2;
+ hemi.intensity=.35+daylight*1.7;
+ const sky=skyNight.clone().lerp(skyDay,daylight);
+ scene.background.copy(sky);
+ scene.fog.color.copy(sky);
+}
+
+// ===== プレイヤー移動 =====
+const forward=new THREE.Vector3();
+const right=new THREE.Vector3();
+const movement=new THREE.Vector3();
+
+function getInput(){
+ let x=moveX;
+ let z=moveZ;
+ if(keys["a"]||keys["arrowleft"])x-=1;
+ if(keys["d"]||keys["arrowright"])x+=1;
+ if(keys["w"]||keys["arrowup"])z-=1;
+ if(keys["s"]||keys["arrowdown"])z+=1;
+ const length=Math.hypot(x,z);
+ if(length>1){x/=length;z/=length;}
+ return {x,z};
+}
+
+function updatePlayer(dt){
+ const input=getInput();
+ const speed=riding?19:(running?10:5.5);
+ const yaw=cameraYaw;
+
+ forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
+ right.set(Math.cos(yaw),0,-Math.sin(yaw));
+
+ movement.set(0,0,0)
+  .addScaledVector(right,input.x)
+  .addScaledVector(forward,-input.z);
+
+ if(movement.lengthSq()>0){
+  movement.normalize();
+  const targetYaw=Math.atan2(movement.x,movement.z);
+  playerYaw=targetYaw;
+  if(!riding){
+   player.rotation.y=playerYaw;
+  }else{
+   bicycle.rotation.y=playerYaw;
+  }
+  if(riding){
+   bicycle.position.addScaledVector(movement,speed*dt);
+   bicycle.position.y=terrainHeight(bicycle.position.x,bicycle.position.z);
+   bikeSpeed=THREE.MathUtils.lerp(bikeSpeed,speed,.08);
+   rearWheel.rotation.x-=bikeSpeed*dt*1.8;
+   frontWheel.rotation.x-=bikeSpeed*dt*1.8;
+  }else{
+   player.position.addScaledVector(movement,speed*dt);
+  }
+ }
+
+ if(!riding){
+  if(jumping){
+   verticalVelocity-=19*dt;
+   player.position.y+=verticalVelocity*dt;
+   const ground=terrainHeight(player.position.x,player.position.z);
+   if(player.position.y<=ground){
+    player.position.y=ground;
+    verticalVelocity=0;
+    jumping=false;
+   }
+  }else{
+   player.position.y=terrainHeight(player.position.x,player.position.z);
+  }
+  const moving=movement.lengthSq()>.001;
+  const swing=moving?Math.sin(performance.now()*.012)*.35:0;
+  leftLeg.rotation.x=swing;
+  rightLeg.rotation.x=-swing;
+  leftArm.rotation.x=-swing*.65;
+  rightArm.rotation.x=swing*.65;
+ }
+}
+
+// ===== カメラ追従 =====
+function updateCamera(dt){
+ const target=riding?bicycle.position:player.position;
+ const distance=riding?13:11;
+ const horizontal=Math.cos(cameraPitch)*distance;
+ const desired=new THREE.Vector3(
+  target.x+Math.sin(cameraYaw)*horizontal,
+  target.y+3.2+Math.sin(cameraPitch)*distance,
+  target.z+Math.cos(cameraYaw)*horizontal
+ );
+ camera.position.lerp(desired,1-Math.exp(-5*dt));
+ camera.lookAt(target.x,target.y+1.4,target.z);
+}
+
+// ===== 動物の移動 =====
+function updateAnimals(dt,time){
+ for(const animal of animals){
+  const a=animal;
+  a.phase+=dt;
+  if(Math.sin(a.phase)>.995){
+   a.x+=(Math.random()-.5)*5;
+   a.z+=(Math.random()-.5)*5;
+  }
+  const dx=a.x-a.group.position.x;
+  const dz=a.z-a.group.position.z;
+  a.group.position.x+=dx*dt*.35;
+  a.group.position.z+=dz*dt*.35;
+  a.group.position.y=terrainHeight(a.group.position.x,a.group.position.z);
+  a.group.rotation.y=Math.sin(a.phase*.5)*.25;
+ }
+}
+
+// ===== 起動・リサイズ =====
+$("startButton").addEventListener("click",()=>{
+ $("help").classList.add("hidden");
+ gameStarted=true;
+ toast("ZENVARX WORLDへようこそ");
+});
+loadWorld();
+updateHUD();
+
+const bikeButton=document.createElement("button");
+bikeButton.textContent="🚲 自転車";
+bikeButton.addEventListener("click",toggleBike);
+$("actions").appendChild(bikeButton);
+
+let lastTime=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-lastTime)/1000,.05);
+ lastTime=now;
+ if(gameStarted){
+  updatePlayer(dt);
+  updateCamera(dt);
+  updateAnimals(dt,now);
+  updateEnvironment(dt);
+ }
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+ renderer.setSize(innerWidth,innerHeight);
+});
+
+window.addEventListener("beforeunload",()=>{
+ try{saveWorld();}catch(e){}
+});
+
+</script>
+</body>
+</html>
