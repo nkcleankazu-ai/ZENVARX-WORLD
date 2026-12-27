@@ -1127,9 +1127,8 @@ function animate(){
   right.set(Math.cos(viewYaw),0,-Math.sin(viewYaw));
 
   const direction=new THREE.Vector3()
-    .addScaledVector(right,inputX)
+    .addScaledVector(right,-inputX)
     .addScaledVector(forward,-inputZ);
-
   walking=inputLength>0.08;
 
   const baseSpeed=ridingBike?13:7.2;
